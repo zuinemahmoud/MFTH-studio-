@@ -20,12 +20,14 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Coordinates non-destructive Mastering M1 + M2:
+ * Coordinates non-destructive Mastering M1 + M2 + M3:
  * - Streaming source analysis (BS.1770-5, EBU Tech 3342, 4x True Peak)
+ * - Cleanup (11 modules + per-module delta listen) & Enrichment (tape/tube, exciter, bass harmonics, air, warmth, light glue reverb)
  * - Processing chain (8-band EQ, Tilt/Match, LR4 Multiband, Bus Comp, Transients, Soft Clip, Lookahead Limiter)
  * - 13 styles + custom styles, Undo/Redo, Version Snapshots
  * - Editable platforms catalog + "Vérifier toutes les plateformes"
- * - Latency-compensated A/B player + platform-normalized listening
+ * - Reference comparison (loudness-matched A/B, overlaid spectrum, ±6 dB Match EQ, B-A difference)
+ * - Latency-compensated A/B player + playback-only Monitor Simulator (NEVER applied to exports)
  * - High-quality export (WAV 16 TPDF, WAV 24, FLAC, M4A AAC, 44.1/48 kHz) & AAC codec preview
  */
 class MasteringViewModel(application: Application) : AndroidViewModel(application) {
@@ -83,6 +85,19 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
     // Bounded preview audio buffers (max 16 s stereo float32) for latency-compensated A/B listening
     private var sourcePreviewBuffer: SampleBuffer? = null
     private var masteredPreviewBuffer: SampleBuffer? = null
+    private var referencePreviewBuffer: SampleBuffer? = null
+    private var referenceAnalysis: MasteringAnalysis? = null
+
+    private val _cleanup = MutableStateFlow(CleanupSettings())
+    val cleanup: StateFlow<CleanupSettings> = _cleanup.asStateFlow()
+    private val _enrichment = MutableStateFlow(EnrichmentSettings())
+    val enrichment: StateFlow<EnrichmentSettings> = _enrichment.asStateFlow()
+    private val _monitorSource = MutableStateFlow(AbMonitorSource.MASTER)
+    val monitorSource: StateFlow<AbMonitorSource> = _monitorSource.asStateFlow()
+    private val _monitorSimMode = MutableStateFlow(MonitorSimMode.OFF)
+    val monitorSimMode: StateFlow<MonitorSimMode> = _monitorSimMode.asStateFlow()
+    private val _referenceReport = MutableStateFlow<ReferenceComparisonReport?>(null)
+    val referenceReport: StateFlow<ReferenceComparisonReport?> = _referenceReport.asStateFlow()
 
     private val _isAbPlaying = MutableStateFlow(false)
     val isAbPlaying: StateFlow<Boolean> = _isAbPlaying.asStateFlow()
@@ -220,10 +235,151 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         renderMasteredPreview()
     }
 
+    fun updateCleanup(transform: (CleanupSettings) -> CleanupSettings) {
+        _cleanup.value = transform(_cleanup.value)
+        renderMasteredPreview()
+    }
+
+    fun learnNoiseProfile() {
+        val buf = sourcePreviewBuffer ?: return
+        val floorDb = MasteringCleanupDsp.learnNoiseProfileDb(buf)
+        _cleanup.value = _cleanup.value.copy(learnedNoiseFloorDb = floorDb, noiseReductionEnabled = true)
+        _statusMessage.value = "Profil de bruit appris (${fmt1(floorDb)} dBFS)."
+        renderMasteredPreview()
+    }
+
+    fun toggleCleanupDeltaListen(module: CleanupModuleId) {
+        val cur = _cleanup.value
+        val nextDelta = if (cur.deltaListenModule == module) null else module
+        _cleanup.value = when {
+            nextDelta == null -> cur.copy(deltaListenModule = null)
+            else -> enableCleanupModule(cur, module).copy(deltaListenModule = nextDelta)
+        }
+        _statusMessage.value = if (nextDelta != null) {
+            "Écoute delta active : ${nextDelta.label}"
+        } else {
+            "Écoute delta désactivée."
+        }
+        if (nextDelta != null) {
+            _monitorSource.value = AbMonitorSource.MASTER
+            _listenMaster.value = true
+            abPlayer.monitorSource = AbMonitorSource.MASTER
+        }
+        renderMasteredPreview()
+    }
+
+    private fun enableCleanupModule(s: CleanupSettings, id: CleanupModuleId): CleanupSettings = when (id) {
+        CleanupModuleId.DC_OFFSET -> s.copy(dcOffsetEnabled = true)
+        CleanupModuleId.RUMBLE -> s.copy(rumbleEnabled = true)
+        CleanupModuleId.NOISE_REDUCTION -> s.copy(noiseReductionEnabled = true)
+        CleanupModuleId.DE_HUM -> s.copy(deHumEnabled = true)
+        CleanupModuleId.DE_CLICK -> s.copy(deClickEnabled = true)
+        CleanupModuleId.DE_CLIP -> s.copy(deClipEnabled = true)
+        CleanupModuleId.DE_ESSER -> s.copy(deEsserEnabled = true)
+        CleanupModuleId.DE_PLOSIVE -> s.copy(dePlosiveEnabled = true)
+        CleanupModuleId.RESONANCE -> s.copy(resonanceEnabled = true)
+        CleanupModuleId.SILENCE_TRIM -> s.copy(silenceTrimEnabled = true)
+        CleanupModuleId.FADES -> s.copy(fadesEnabled = true)
+    }
+
+    fun updateEnrichment(transform: (EnrichmentSettings) -> EnrichmentSettings) {
+        _enrichment.value = transform(_enrichment.value)
+        renderMasteredPreview()
+    }
+
+    fun selectMonitorSource(src: AbMonitorSource) {
+        if (src == AbMonitorSource.REFERENCE && referencePreviewBuffer == null) {
+            _statusMessage.value = "Importez d'abord un morceau de référence."
+            return
+        }
+        _monitorSource.value = src
+        _listenMaster.value = (src == AbMonitorSource.MASTER)
+        abPlayer.monitorSource = src
+        if (src == AbMonitorSource.REFERENCE) {
+            updateReferenceGainDb()
+        }
+    }
+
+    fun selectMonitorSimMode(mode: MonitorSimMode) {
+        _monitorSimMode.value = mode
+        abPlayer.monitorSimMode = mode
+    }
+
+    fun importReferenceFile(uri: Uri) {
+        val ctx = getApplication<Application>()
+        val name = AudioFileDecoder.queryDisplayName(ctx, uri)
+        _statusMessage.value = "Analyse de la référence « $name »…"
+        viewModelScope.launch(Dispatchers.IO) {
+            var stream: MasteringAudioStream? = null
+            try {
+                stream = MasteringSourceHelper.openFileStream(ctx, uri, name)
+                val sr = stream.sampleRate
+                val analyzer = MasteringAnalyzer(sr, name, _target.value)
+                val block = FloatArray(4096 * 2)
+                val maxPreviewFrames = sr * 16
+                val previewArr = FloatArray(maxPreviewFrames * 2)
+                var previewCursor = 0
+                var framesReadTotal = 0L
+                while (isActive) {
+                    val frames = stream.readBlock(block, 4096)
+                    if (frames <= 0) break
+                    analyzer.processBlock(block, frames)
+                    val copyFrames = minOf(frames, maxPreviewFrames - previewCursor)
+                    if (copyFrames > 0) {
+                        System.arraycopy(block, 0, previewArr, previewCursor * 2, copyFrames * 2)
+                        previewCursor += copyFrames
+                    }
+                    framesReadTotal += frames
+                }
+                require(framesReadTotal > 0L) { "Fichier de référence vide ou non décodable." }
+                val refBuf = SampleBuffer(sr, 2, previewArr.copyOf(previewCursor * 2))
+                val refAna = analyzer.finalizeAnalysis()
+                withContext(Dispatchers.Main) {
+                    referencePreviewBuffer = refBuf
+                    referenceAnalysis = refAna
+                    updateReferenceReport()
+                    updateReferenceGainDb()
+                    _statusMessage.value = "Référence « $name » chargée (${fmt1(refAna.loudness.integratedLufs)} LUFS)."
+                    if (abPlayer.isPlaying) {
+                        val orig = sourcePreviewBuffer
+                        val mast = masteredPreviewBuffer ?: orig
+                        if (orig != null && mast != null) {
+                            abPlayer.start(orig, mast, referencePreviewBuffer) {
+                                _isAbPlaying.value = false
+                            }
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _statusMessage.value = "Import référence échoué : ${t.message}"
+                }
+            } finally {
+                try { stream?.close() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    fun applyMatchEqFromReference() {
+        val report = _referenceReport.value ?: return
+        updateChain(recordUndo = true) {
+            it.copy(
+                tiltAndMatch = it.tiltAndMatch.copy(
+                    matchEnabled = true,
+                    matchAmount = 0.7,
+                    matchDeltasDb = report.matchEqDeltasDb
+                )
+            )
+        }
+        _statusMessage.value = "Match EQ (±6 dB) appliqué depuis « ${report.referenceName} »."
+    }
+
     fun toggleAbPlayback(preferMaster: Boolean? = null) {
         if (preferMaster != null) {
+            val nextSrc = if (preferMaster) AbMonitorSource.MASTER else AbMonitorSource.ORIGINAL
             _listenMaster.value = preferMaster
-            abPlayer.listenMaster = preferMaster
+            _monitorSource.value = nextSrc
+            abPlayer.monitorSource = nextSrc
         }
         if (abPlayer.isPlaying && preferMaster == null) {
             stopAbPlayback()
@@ -232,10 +388,12 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         if (abPlayer.isPlaying) return
         val orig = sourcePreviewBuffer ?: return
         val mast = masteredPreviewBuffer ?: orig
-        abPlayer.listenMaster = _listenMaster.value
+        abPlayer.monitorSource = _monitorSource.value
+        abPlayer.monitorSimMode = _monitorSimMode.value
         abPlayer.playbackGainDb = _previewGainDb.value
+        updateReferenceGainDb()
         _isAbPlaying.value = true
-        abPlayer.start(orig, mast) {
+        abPlayer.start(orig, mast, referencePreviewBuffer) {
             _isAbPlaying.value = false
         }
     }
@@ -319,7 +477,7 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         val orig = sourcePreviewBuffer ?: return
         _progress.value = MasteringProgress(true, 0.2f, "Rendu haute qualité (${format.label})…")
         viewModelScope.launch(Dispatchers.IO) {
-            val processed = renderWithChain(orig, _chain.value, highQuality = true)
+            val processed = renderWithChain(orig, _chain.value, highQuality = true, forExport = true)
             _progress.value = MasteringProgress(true, 0.65f, "Encodage ${format.extension.uppercase()} ${sampleRate / 1000} kHz…")
             val res = MasteringExporter.exportToBytes(getApplication(), processed.buffer, format, sampleRate)
             withContext(Dispatchers.Main) {
@@ -338,7 +496,7 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         val ctx = getApplication<Application>()
         _progress.value = MasteringProgress(true, 0.1f, "Export multiple (${formats.size} formats)…")
         viewModelScope.launch(Dispatchers.IO) {
-            val processed = renderWithChain(orig, _chain.value, highQuality = true)
+            val processed = renderWithChain(orig, _chain.value, highQuality = true, forExport = true)
             val dir = File(ctx.filesDir, "masters").apply { mkdirs() }
             val safe = _selectedSource.value.displayName.lowercase().replace(Regex("[^a-z0-9_-]"), "_").take(20).ifBlank { "master" }
             var done = 0
@@ -476,14 +634,26 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
 
     private data class RenderedMaster(val buffer: SampleBuffer, val maxGrDb: Double)
 
-    private fun renderWithChain(source: SampleBuffer, chain: MasteringChain, highQuality: Boolean): RenderedMaster {
+    private fun renderWithChain(
+        source: SampleBuffer,
+        chain: MasteringChain,
+        highQuality: Boolean,
+        forExport: Boolean = false
+    ): RenderedMaster {
         val orig = source.ensureStereo()
-        val sr = orig.sampleRate
-        val frames = orig.frameCount
+        val cleanupCfg = if (forExport) _cleanup.value.copy(deltaListenModule = null) else _cleanup.value
+        val cleaned = MasteringCleanupDsp.process(orig, cleanupCfg)
+        // If auditioning what a single cleanup module removes, bypass enrichment/chain so the user hears strictly the delta
+        if (!forExport && cleanupCfg.deltaListenModule != null) {
+            return RenderedMaster(cleaned, 0.0)
+        }
+        val enriched = MasteringEnrichmentDsp.process(cleaned, _enrichment.value)
+        val sr = enriched.sampleRate
+        val frames = enriched.frameCount
         val dsp = MasteringDspChain(sr, highQuality = highQuality).apply { configure(chain) }
         val latency = dsp.latencyFrames
         val padded = FloatArray((frames + latency) * 2)
-        System.arraycopy(orig.interleavedPcm, 0, padded, 0, orig.interleavedPcm.size)
+        System.arraycopy(enriched.interleavedPcm, 0, padded, 0, enriched.interleavedPcm.size)
         dsp.processBlock(padded, frames + latency)
         // Latency compensation: drop leading lookahead frames so A/B stay sample-aligned!
         val aligned = FloatArray(frames * 2)
@@ -498,7 +668,7 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         val curTarget = _target.value
         val hq = _highQualityMode.value
         renderJob = viewModelScope.launch(Dispatchers.Default) {
-            val rendered = renderWithChain(src, curChain, highQuality = hq)
+            val rendered = renderWithChain(src, curChain, highQuality = hq, forExport = false)
             if (!isActive) return@launch
             masteredPreviewBuffer = rendered.buffer
             _maxLimiterGrDb.value = rendered.maxGrDb
@@ -507,7 +677,27 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
             val mastResult = mastAnalyzer.finalizeAnalysis()
             _masteredAnalysis.value = mastResult
             recomputePlatformRows()
+            updateReferenceReport()
+            updateReferenceGainDb()
+            if (abPlayer.isPlaying) {
+                abPlayer.start(src, rendered.buffer, referencePreviewBuffer) {
+                    _isAbPlaying.value = false
+                }
+            }
         }
+    }
+
+    private fun updateReferenceReport() {
+        val refAna = referenceAnalysis ?: return
+        val mastAna = _masteredAnalysis.value ?: _analysis.value ?: return
+        _referenceReport.value = MasteringEnrichmentDsp.compareWithReference(mastAna, refAna)
+    }
+
+    private fun updateReferenceGainDb() {
+        val refAna = referenceAnalysis ?: return
+        val mastAna = _masteredAnalysis.value ?: _analysis.value ?: return
+        val gainDb = (mastAna.loudness.integratedLufs - refAna.loudness.integratedLufs).coerceIn(-18.0, 18.0)
+        abPlayer.referenceGainDb = gainDb
     }
 
     private fun recomputePlatformRows() {

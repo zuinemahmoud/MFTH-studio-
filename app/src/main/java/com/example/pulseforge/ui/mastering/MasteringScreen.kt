@@ -30,10 +30,13 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.GraphicEq
@@ -78,6 +81,7 @@ import com.example.pulseforge.mastering.MasteringAnalysis
 import com.example.pulseforge.mastering.MasteringSource
 import com.example.pulseforge.mastering.MasteringTarget
 import com.example.pulseforge.mastering.MasteringViewModel
+import com.example.pulseforge.mastering.MonitorSimMode
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.ui.theme.ConsoleSlate
 import com.example.ui.theme.CyberAmber
@@ -102,7 +106,10 @@ private enum class MasteringSubTab(val label: String, val icon: ImageVector, val
     STEREO("Stéréo", Icons.Filled.SurroundSound, "mastering_sub_stereo"),
     DEFECTS("Défauts", Icons.Filled.Warning, "mastering_sub_defects"),
     DIAGNOSTICS("Diagnostic", Icons.Filled.CheckCircle, "mastering_sub_diagnostics"),
+    CLEANUP("Nettoyage", Icons.Filled.CleaningServices, "mastering_sub_cleanup"),
+    ENRICH("Enrichir", Icons.Filled.AutoAwesome, "mastering_sub_enrich"),
     PROCESS("Traitement", Icons.Filled.Tune, "mastering_sub_process"),
+    REFERENCE("Référence", Icons.Filled.CompareArrows, "mastering_sub_reference"),
     PLATFORMS("Plateformes", Icons.Filled.Public, "mastering_sub_platforms"),
     EXPORT("Export", Icons.Filled.Download, "mastering_sub_export")
 }
@@ -130,6 +137,11 @@ fun MasteringScreen(
     val listenMaster by masteringViewModel.listenMaster.collectAsStateWithLifecycle()
     val highQualityMode by masteringViewModel.highQualityMode.collectAsStateWithLifecycle()
     val codecPreview by masteringViewModel.codecPreview.collectAsStateWithLifecycle()
+    val cleanup by masteringViewModel.cleanup.collectAsStateWithLifecycle()
+    val enrichment by masteringViewModel.enrichment.collectAsStateWithLifecycle()
+    val monitorSource by masteringViewModel.monitorSource.collectAsStateWithLifecycle()
+    val monitorSimMode by masteringViewModel.monitorSimMode.collectAsStateWithLifecycle()
+    val referenceReport by masteringViewModel.referenceReport.collectAsStateWithLifecycle()
     val statusMessage by masteringViewModel.statusMessage.collectAsStateWithLifecycle()
 
     var activeSubTab by remember { mutableStateOf(MasteringSubTab.SUMMARY) }
@@ -282,6 +294,15 @@ fun MasteringScreen(
                     onClick = { masteringViewModel.setHighQualityMode(!highQualityMode) },
                     tag = "mastering_hq_toggle"
                 )
+                if (monitorSimMode != MonitorSimMode.OFF) {
+                    PillChip(
+                        text = "Sim: ${monitorSimMode.label}",
+                        selected = true,
+                        accent = CyberAmber,
+                        onClick = { activeSubTab = MasteringSubTab.REFERENCE },
+                        tag = "mastering_sim_badge"
+                    )
+                }
                 IconButton(enabled = canUndo, onClick = masteringViewModel::undo) {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Annuler", tint = if (canUndo) TextPrimary else TextMuted)
                 }
@@ -437,6 +458,16 @@ fun MasteringScreen(
                         analysis = masteredAnalysis ?: current,
                         onSelectIssue = { selectedIssue = it }
                     )
+                    MasteringSubTab.CLEANUP -> MasteringCleanupTab(
+                        settings = cleanup,
+                        onUpdate = masteringViewModel::updateCleanup,
+                        onLearnNoise = masteringViewModel::learnNoiseProfile,
+                        onToggleDeltaListen = masteringViewModel::toggleCleanupDeltaListen
+                    )
+                    MasteringSubTab.ENRICH -> MasteringEnrichmentTab(
+                        settings = enrichment,
+                        onUpdate = masteringViewModel::updateEnrichment
+                    )
                     MasteringSubTab.PROCESS -> MasteringStylesAndProcessTab(
                         chain = chain,
                         styles = styles,
@@ -445,6 +476,15 @@ fun MasteringScreen(
                         onSaveCustomStyle = masteringViewModel::saveCustomStyle,
                         onDeleteCustomStyle = masteringViewModel::deleteCustomStyle,
                         onUpdateChain = masteringViewModel::updateChain
+                    )
+                    MasteringSubTab.REFERENCE -> MasteringReferenceAndSimTab(
+                        report = referenceReport,
+                        monitorSource = monitorSource,
+                        monitorSimMode = monitorSimMode,
+                        onImportReference = masteringViewModel::importReferenceFile,
+                        onApplyMatchEq = masteringViewModel::applyMatchEqFromReference,
+                        onSelectMonitorSource = masteringViewModel::selectMonitorSource,
+                        onSelectSimMode = masteringViewModel::selectMonitorSimMode
                     )
                     MasteringSubTab.PLATFORMS -> MasteringPlatformsTab(
                         rows = platformRows,
@@ -817,9 +857,9 @@ private fun DiagnosticFixDialog(issue: DiagnosticIssue, onDismiss: () -> Unit) {
                 )
                 Text(
                     if (issue.isMixIssue) {
-                        "Conseil : ce problème provient probablement du mixage. La correction guidée dans le Mixeur et les processeurs automatiques arrivent dans les phases M2/M3/M4."
+                        "Conseil : ce problème provient probablement du mixage. L'assistant IA « Retour au mix » arrive en phase M4."
                     } else {
-                        "Information M1 : ce diagnostic est prêt à être transmis au processeur « ${issue.recommendedModule} » prévu dans les phases M2 (EQ/Dynamique/Limiteur) et M3 (Nettoyage)."
+                        "Vous pouvez agir dès maintenant dans les onglets Nettoyage ou Traitement avec le module « ${issue.recommendedModule} ». L'automatisation IA arrive en phase M4."
                     },
                     style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary)
                 )
