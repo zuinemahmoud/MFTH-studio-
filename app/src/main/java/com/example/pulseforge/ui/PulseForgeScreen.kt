@@ -442,6 +442,32 @@ fun PulseForgeScreen(
                     MasteringScreen(
                         masteringViewModel = masteringViewModel,
                         project = project,
+                        enabledProvidersCount = providers.count { it.enabled },
+                        remoteAiRunner = { sys, user, onProg ->
+                            aiViewModel.requestMasteringJsonWithFallback(sys, user, onProgress = onProg)
+                        },
+                        onApplyMixReturn = { mr ->
+                            val kickId = project.channels.firstOrNull {
+                                it.name.contains("kick", true) || it.drumType.name.contains("KICK")
+                            }?.id
+                            viewModel.updateMixerChannel(mr.channelId, recordUndo = true) { ch ->
+                                ch.copy(
+                                    gainDb = (ch.gainDb + mr.gainDeltaDb).coerceIn(-24f, 12f),
+                                    eqLowDb = (ch.eqLowDb + mr.eqLowDeltaDb).coerceIn(-12f, 12f),
+                                    eqMidDb = (ch.eqMidDb + mr.eqMidDeltaDb).coerceIn(-12f, 12f),
+                                    eqHighDb = (ch.eqHighDb + mr.eqHighDeltaDb).coerceIn(-12f, 12f),
+                                    compEnabled = ch.compEnabled || mr.enableComp,
+                                    sidechainSourceId = if (mr.enableSidechainFromKick && kickId != null) kickId else ch.sidechainSourceId,
+                                    sidechainAmount = if (mr.enableSidechainFromKick && kickId != null) ch.sidechainAmount.coerceAtLeast(0.45f) else ch.sidechainAmount
+                                )
+                            }
+                            phaseNotice = Triple(
+                                "Correction appliquée au Mixeur",
+                                "Piste « ${mr.channelName} » ajustée (annulable via Undo dans le DAW). Relancez l'analyse Mastering pour vérifier l'impact.",
+                                false
+                            )
+                        },
+                        onOpenMixer = { activeTab = PulseTab.MIXER },
                         modifier = Modifier.weight(1f)
                     )
                 }

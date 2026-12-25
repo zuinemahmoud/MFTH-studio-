@@ -336,6 +336,80 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         return p
     }
 
+    /**
+     * Reuses the configured encrypted AI providers with automatic model discovery,
+     * 429 cooldowns, 401/403 auto-disable, 404 rediscovery, and ordered fallback.
+     * Returns Pair(sourceLabel, rawResponseBody).
+     */
+    suspend fun requestMasteringJsonWithFallback(
+        systemPrompt: String,
+        userPrompt: String,
+        budget: FallbackBudget = _budget.value,
+        onProgress: (String) -> Unit = {}
+    ): Result<Pair<String, String>> {
+        val mutableProviders = _providers.value.toMutableList()
+        if (mutableProviders.none { it.enabled }) {
+            return Result.failure(IllegalStateException("Aucun fournisseur IA actif."))
+        }
+        val start = System.currentTimeMillis()
+        for (idx in mutableProviders.indices) {
+            if (!mutableProviders[idx].enabled) continue
+            if (System.currentTimeMillis() - start >= budget.maxDurationMs) break
+            var prov = mutableProviders[idx]
+            val now = System.currentTimeMillis()
+            if (prov.cooldownUntilMs > now) continue
+
+            val apiKey = providerRepo.vault.getApiKey(prov.id)
+            var model = prov.modelId.trim()
+            if (model.isEmpty()) {
+                onProgress("Découverte modèles : ${prov.name}…")
+                val disc = httpClient.discoverModels(prov, apiKey)
+                disc.onSuccess { list ->
+                    model = list.firstOrNull().orEmpty()
+                    prov = prov.copy(modelId = model, cachedModels = list, modelsCachedAtMs = now, lastError = null)
+                    mutableProviders[idx] = prov
+                }.onFailure { err ->
+                    mutableProviders[idx] = prov.copy(lastError = err.message)
+                }
+            }
+            if (model.isEmpty()) continue
+
+            onProgress("Appel ${prov.name} ($model)…")
+            val resp = httpClient.sendChatCompletion(
+                provider = prov,
+                apiKey = apiKey,
+                modelId = model,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                temperature = 0.2
+            )
+            when (resp.statusCode) {
+                in 200..299 -> {
+                    mutableProviders[idx] = prov.copy(lastLatencyMs = resp.latencyMs, lastError = null)
+                    _providers.value = mutableProviders
+                    providerRepo.saveProviders(mutableProviders)
+                    return Result.success("${prov.name} · $model" to resp.body)
+                }
+                429 -> {
+                    val waitSec = (resp.retryAfterSeconds ?: 10L).coerceIn(1L, 120L)
+                    mutableProviders[idx] = prov.copy(
+                        cooldownUntilMs = System.currentTimeMillis() + waitSec * 1000L,
+                        lastError = "429 (pause ${waitSec}s)"
+                    )
+                }
+                401, 403 -> {
+                    mutableProviders[idx] = prov.copy(enabled = false, lastError = "HTTP ${resp.statusCode} · désactivé")
+                }
+                else -> {
+                    mutableProviders[idx] = prov.copy(lastError = resp.errorMessage ?: "HTTP ${resp.statusCode}")
+                }
+            }
+        }
+        _providers.value = mutableProviders
+        providerRepo.saveProviders(mutableProviders)
+        return Result.failure(IllegalStateException("Aucun fournisseur n'a répondu avec un JSON valide."))
+    }
+
     private fun appendMessage(msg: AiChatMessage) {
         _messages.value = (_messages.value + msg).takeLast(40)
     }

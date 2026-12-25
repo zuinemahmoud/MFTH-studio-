@@ -111,6 +111,7 @@ private enum class MasteringSubTab(val label: String, val icon: ImageVector, val
     PROCESS("Traitement", Icons.Filled.Tune, "mastering_sub_process"),
     REFERENCE("Référence", Icons.Filled.CompareArrows, "mastering_sub_reference"),
     PLATFORMS("Plateformes", Icons.Filled.Public, "mastering_sub_platforms"),
+    AI("Assistant IA", Icons.Filled.AutoAwesome, "mastering_sub_ai"),
     EXPORT("Export", Icons.Filled.Download, "mastering_sub_export")
 }
 
@@ -118,6 +119,10 @@ private enum class MasteringSubTab(val label: String, val icon: ImageVector, val
 fun MasteringScreen(
     masteringViewModel: MasteringViewModel,
     project: PulseForgeProject,
+    enabledProvidersCount: Int = 0,
+    remoteAiRunner: (suspend (String, String, (String) -> Unit) -> Result<Pair<String, String>>)? = null,
+    onApplyMixReturn: ((com.example.pulseforge.mastering.MixReturnSuggestion) -> Unit)? = null,
+    onOpenMixer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val selectedSource by masteringViewModel.selectedSource.collectAsStateWithLifecycle()
@@ -142,6 +147,12 @@ fun MasteringScreen(
     val monitorSource by masteringViewModel.monitorSource.collectAsStateWithLifecycle()
     val monitorSimMode by masteringViewModel.monitorSimMode.collectAsStateWithLifecycle()
     val referenceReport by masteringViewModel.referenceReport.collectAsStateWithLifecycle()
+    val aiMessages by masteringViewModel.aiMessages.collectAsStateWithLifecycle()
+    val pendingAiProposal by masteringViewModel.pendingAiProposal.collectAsStateWithLifecycle()
+    val aiBusy by masteringViewModel.aiBusy.collectAsStateWithLifecycle()
+    val aiProgressText by masteringViewModel.aiProgressText.collectAsStateWithLifecycle()
+    val guardrailAlerts by masteringViewModel.guardrailAlerts.collectAsStateWithLifecycle()
+    val mixReturns by masteringViewModel.mixReturnSuggestions.collectAsStateWithLifecycle()
     val statusMessage by masteringViewModel.statusMessage.collectAsStateWithLifecycle()
 
     var activeSubTab by remember { mutableStateOf(MasteringSubTab.SUMMARY) }
@@ -494,6 +505,26 @@ fun MasteringScreen(
                         onImportTargetsJson = masteringViewModel::importTargetsJson,
                         onResetTargets = masteringViewModel::resetTargets
                     )
+                    MasteringSubTab.AI -> MasteringAiTab(
+                        messages = aiMessages,
+                        pendingProposal = pendingAiProposal,
+                        isBusy = aiBusy,
+                        progressText = aiProgressText,
+                        guardrails = guardrailAlerts,
+                        mixReturns = mixReturns,
+                        enabledProvidersCount = enabledProvidersCount,
+                        onSendPrompt = { text -> masteringViewModel.sendAiPrompt(text, project, remoteAiRunner) },
+                        onCancel = masteringViewModel::cancelAiRequest,
+                        onApplyProposal = masteringViewModel::applyPendingAiProposal,
+                        onRejectProposal = masteringViewModel::rejectPendingAiProposal,
+                        onApplyMixReturn = { mr ->
+                            onApplyMixReturn?.invoke(mr)
+                            masteringViewModel.refreshMixReturnSuggestions(project)
+                        },
+                        onOpenMixer = { onOpenMixer?.invoke() },
+                        onOpenPlatforms = { activeSubTab = MasteringSubTab.PLATFORMS },
+                        onOpenExport = { activeSubTab = MasteringSubTab.EXPORT }
+                    )
                     MasteringSubTab.EXPORT -> MasteringExportAndVersionsTab(
                         beforeAnalysis = current,
                         afterAnalysis = masteredAnalysis,
@@ -503,7 +534,9 @@ fun MasteringScreen(
                         onRestoreVersion = masteringViewModel::restoreVersion,
                         onRunCodecPreview = masteringViewModel::runCodecPreview,
                         onExportSingle = masteringViewModel::exportSingleFormat,
-                        onExportBatch = masteringViewModel::exportBatchToAppStorage
+                        onExportBatch = masteringViewModel::exportBatchToAppStorage,
+                        onBuildJsonReport = masteringViewModel::buildJsonReport,
+                        onBuildPdfReport = masteringViewModel::buildPdfReportBytes
                     )
                 }
             }

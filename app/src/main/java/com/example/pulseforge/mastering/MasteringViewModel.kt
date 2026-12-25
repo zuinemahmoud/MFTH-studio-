@@ -110,8 +110,23 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
     private val _codecPreview = MutableStateFlow<CodecPreviewResult?>(null)
     val codecPreview: StateFlow<CodecPreviewResult?> = _codecPreview.asStateFlow()
 
+    // M4 AI Assistant, Guardrails & Mix-Return
+    private val _aiMessages = MutableStateFlow<List<MasteringAiMessage>>(emptyList())
+    val aiMessages: StateFlow<List<MasteringAiMessage>> = _aiMessages.asStateFlow()
+    private val _pendingAiProposal = MutableStateFlow<MasteringAiProposal?>(null)
+    val pendingAiProposal: StateFlow<MasteringAiProposal?> = _pendingAiProposal.asStateFlow()
+    private val _aiBusy = MutableStateFlow(false)
+    val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
+    private val _aiProgressText = MutableStateFlow("")
+    val aiProgressText: StateFlow<String> = _aiProgressText.asStateFlow()
+    private val _guardrailAlerts = MutableStateFlow<List<MasteringGuardrailAlert>>(emptyList())
+    val guardrailAlerts: StateFlow<List<MasteringGuardrailAlert>> = _guardrailAlerts.asStateFlow()
+    private val _mixReturnSuggestions = MutableStateFlow<List<MixReturnSuggestion>>(emptyList())
+    val mixReturnSuggestions: StateFlow<List<MixReturnSuggestion>> = _mixReturnSuggestions.asStateFlow()
+
     private var activeJob: Job? = null
     private var renderJob: Job? = null
+    private var aiJob: Job? = null
 
     fun selectMasterSource() {
         _selectedSource.value = MasteringSource.ProjectMaster(bars = _projectBars.value)
@@ -632,6 +647,204 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    // ---- M4: AI Assistant, Quick Actions, Mix-Return & Reports ----
+
+    fun refreshMixReturnSuggestions(project: PulseForgeProject) {
+        val ana = _analysis.value ?: return
+        _mixReturnSuggestions.value = MasteringAiEngine.analyzeMixReturnSuggestions(ana, project)
+    }
+
+    fun sendAiPrompt(
+        promptText: String,
+        project: PulseForgeProject,
+        remoteRunner: (suspend (String, String, (String) -> Unit) -> Result<Pair<String, String>>)? = null
+    ) {
+        val trimmed = promptText.trim()
+        val srcBuf = sourcePreviewBuffer
+        val baseAna = _analysis.value
+        if (trimmed.isEmpty() || srcBuf == null || baseAna == null) {
+            _statusMessage.value = "Analysez d'abord une source avant d'interroger l'assistant."
+            return
+        }
+        aiJob?.cancel()
+        _aiMessages.value = (_aiMessages.value + MasteringAiMessage(
+            id = "u_${System.currentTimeMillis()}",
+            fromUser = true,
+            text = trimmed
+        )).takeLast(24)
+        _aiBusy.value = true
+        _aiProgressText.value = "Préparation des mesures chiffrées JSON…"
+
+        val curTarget = _target.value
+        val curChain = _chain.value
+        val curCleanup = _cleanup.value
+        val curEnrich = _enrichment.value
+        val allTargets = _targets.value
+        val matchDeltas = _referenceReport.value?.matchEqDeltasDb
+        val learnedNoiseDb = MasteringCleanupDsp.learnNoiseProfileDb(srcBuf)
+
+        aiJob = viewModelScope.launch(Dispatchers.Default) {
+            try {
+                val compactCtx = MasteringAiEngine.buildCompactJsonContext(
+                    analysis = baseAna,
+                    target = curTarget,
+                    chain = curChain,
+                    hasReference = referencePreviewBuffer != null,
+                    project = project
+                )
+                val userMsg = "Mesures locales (JSON compact, aucun audio) :\n$compactCtx\nDemande utilisateur : $trimmed"
+
+                val remotePlan = if (remoteRunner != null) {
+                    val res = remoteRunner(MasteringAiEngine.SYSTEM_PROMPT, userMsg) { step ->
+                        _aiProgressText.value = step
+                    }
+                    res.getOrNull()?.let { (label, body) ->
+                        MasteringAiEngine.parseLlmActionPlan(body, label).getOrNull()
+                    }
+                } else null
+
+                val plan = remotePlan ?: MasteringAiEngine.generateLocalPlan(
+                    prompt = trimmed,
+                    analysis = baseAna,
+                    target = curTarget,
+                    hasReference = referencePreviewBuffer != null
+                )
+
+                val applied = MasteringAiEngine.applyActionPlan(
+                    plan = plan,
+                    baseChain = curChain,
+                    baseCleanup = curCleanup,
+                    baseEnrichment = curEnrich,
+                    availableTargets = allTargets,
+                    baseTarget = curTarget,
+                    matchEqDeltas = matchDeltas,
+                    sourceNoiseFloorDb = learnedNoiseDb
+                )
+
+                val propCleanup = applied.second.copy(deltaListenModule = null)
+                val propEnrich = applied.third
+                val propTarget = applied.fourth
+
+                _aiProgressText.value = "Boucle locale de convergence LUFS (max 5 itérations)…"
+                val loop = MasteringAiEngine.runIterativeGainLoop(
+                    startChain = applied.first,
+                    target = propTarget,
+                    measureCandidate = { candChain ->
+                        val r = renderWithConfig(srcBuf, candChain, propCleanup, propEnrich, highQuality = false, forExport = true)
+                        val an = MasteringAnalyzer(r.buffer.sampleRate, "Candidat IA", propTarget)
+                        an.processBlock(r.buffer.interleavedPcm, r.buffer.frameCount)
+                        val f = an.finalizeAnalysis()
+                        MasteringAiEngine.IterationMeasurement(
+                            integratedLufs = f.loudness.integratedLufs,
+                            truePeakDbTp = f.levels.truePeakDbTp,
+                            plrDb = f.levels.plrDb,
+                            maxLimiterGrDb = r.maxGrDb
+                        )
+                    }
+                )
+
+                val mixReturns = MasteringAiEngine.analyzeMixReturnSuggestions(baseAna, project)
+                val proposal = MasteringAiProposal(
+                    id = "prop_${System.currentTimeMillis()}",
+                    sourceLabel = plan.sourceLabel,
+                    summary = plan.summary,
+                    explanations = plan.explanations,
+                    proposedChain = loop.finalChain,
+                    proposedCleanup = propCleanup,
+                    proposedEnrichment = propEnrich,
+                    proposedTarget = propTarget,
+                    mixReturns = mixReturns,
+                    guardrails = loop.guardrails,
+                    iterations = loop.iterations,
+                    computedExactGainDb = loop.finalChain.inputGainDb - curChain.inputGainDb,
+                    beforeLufs = baseAna.loudness.integratedLufs,
+                    afterLufs = loop.finalMeasurement.integratedLufs,
+                    beforeTruePeakDbTp = baseAna.levels.truePeakDbTp,
+                    afterTruePeakDbTp = loop.finalMeasurement.truePeakDbTp,
+                    afterPlrDb = loop.finalMeasurement.plrDb,
+                    afterMaxGrDb = loop.finalMeasurement.maxLimiterGrDb,
+                    rejectedActionsCount = plan.rejectedCount
+                )
+
+                withContext(Dispatchers.Main) {
+                    _mixReturnSuggestions.value = mixReturns
+                    _pendingAiProposal.value = proposal
+                    _aiMessages.value = (_aiMessages.value + MasteringAiMessage(
+                        id = "a_${System.currentTimeMillis()}",
+                        fromUser = false,
+                        text = proposal.summary,
+                        sourceBadge = proposal.sourceLabel
+                    )).takeLast(24)
+                }
+            } catch (_: CancellationException) {
+                withContext(Dispatchers.Main) {
+                    _aiProgressText.value = "Requête annulée."
+                }
+            } catch (t: Throwable) {
+                withContext(Dispatchers.Main) {
+                    _statusMessage.value = "Assistant IA : ${t.message}"
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    _aiBusy.value = false
+                    _aiProgressText.value = ""
+                }
+            }
+        }
+    }
+
+    fun cancelAiRequest() {
+        aiJob?.cancel()
+        aiJob = null
+        _aiBusy.value = false
+        _aiProgressText.value = ""
+    }
+
+    fun applyPendingAiProposal() {
+        val prop = _pendingAiProposal.value ?: return
+        _pendingAiProposal.value = null
+        pushUndo()
+        _cleanup.value = prop.proposedCleanup
+        _enrichment.value = prop.proposedEnrichment
+        prop.proposedTarget?.let { _target.value = it }
+        _chain.value = prop.proposedChain
+        _statusMessage.value = "Proposition IA appliquée (${prop.sourceLabel})."
+        renderMasteredPreview()
+    }
+
+    fun rejectPendingAiProposal() {
+        _pendingAiProposal.value = null
+        _statusMessage.value = "Proposition IA rejetée."
+    }
+
+    fun buildJsonReport(): String? {
+        val before = _analysis.value ?: return null
+        return MasteringReportGenerator.buildJsonReport(
+            before = before,
+            after = _masteredAnalysis.value,
+            target = _target.value,
+            chain = _chain.value,
+            cleanup = _cleanup.value,
+            enrichment = _enrichment.value,
+            platforms = _platformRows.value,
+            maxLimiterGrDb = _maxLimiterGrDb.value,
+            guardrails = _guardrailAlerts.value
+        )
+    }
+
+    fun buildPdfReportBytes(): ByteArray? {
+        val before = _analysis.value ?: return null
+        return MasteringReportGenerator.buildPdfReportBytes(
+            before = before,
+            after = _masteredAnalysis.value,
+            target = _target.value,
+            chain = _chain.value,
+            platforms = _platformRows.value,
+            maxLimiterGrDb = _maxLimiterGrDb.value,
+            guardrails = _guardrailAlerts.value
+        )
+    }
+
     private data class RenderedMaster(val buffer: SampleBuffer, val maxGrDb: Double)
 
     private fun renderWithChain(
@@ -639,15 +852,24 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         chain: MasteringChain,
         highQuality: Boolean,
         forExport: Boolean = false
+    ): RenderedMaster = renderWithConfig(source, chain, _cleanup.value, _enrichment.value, highQuality, forExport)
+
+    private fun renderWithConfig(
+        source: SampleBuffer,
+        chain: MasteringChain,
+        cleanupIn: CleanupSettings,
+        enrichmentIn: EnrichmentSettings,
+        highQuality: Boolean,
+        forExport: Boolean = false
     ): RenderedMaster {
         val orig = source.ensureStereo()
-        val cleanupCfg = if (forExport) _cleanup.value.copy(deltaListenModule = null) else _cleanup.value
+        val cleanupCfg = if (forExport) cleanupIn.copy(deltaListenModule = null) else cleanupIn
         val cleaned = MasteringCleanupDsp.process(orig, cleanupCfg)
         // If auditioning what a single cleanup module removes, bypass enrichment/chain so the user hears strictly the delta
         if (!forExport && cleanupCfg.deltaListenModule != null) {
             return RenderedMaster(cleaned, 0.0)
         }
-        val enriched = MasteringEnrichmentDsp.process(cleaned, _enrichment.value)
+        val enriched = MasteringEnrichmentDsp.process(cleaned, enrichmentIn)
         val sr = enriched.sampleRate
         val frames = enriched.frameCount
         val dsp = MasteringDspChain(sr, highQuality = highQuality).apply { configure(chain) }
@@ -676,6 +898,15 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
             mastAnalyzer.processBlock(rendered.buffer.interleavedPcm, rendered.buffer.frameCount)
             val mastResult = mastAnalyzer.finalizeAnalysis()
             _masteredAnalysis.value = mastResult
+            _guardrailAlerts.value = MasteringAiEngine.evaluateGuardrails(
+                MasteringAiEngine.IterationMeasurement(
+                    integratedLufs = mastResult.loudness.integratedLufs,
+                    truePeakDbTp = mastResult.levels.truePeakDbTp,
+                    plrDb = mastResult.levels.plrDb,
+                    maxLimiterGrDb = rendered.maxGrDb
+                ),
+                curTarget
+            )
             recomputePlatformRows()
             updateReferenceReport()
             updateReferenceGainDb()
@@ -727,6 +958,7 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         activeJob?.cancel()
         renderJob?.cancel()
+        aiJob?.cancel()
         abPlayer.stop()
         super.onCleared()
     }

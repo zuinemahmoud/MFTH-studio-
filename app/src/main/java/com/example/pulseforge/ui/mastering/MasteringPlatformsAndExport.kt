@@ -187,12 +187,35 @@ fun MasteringExportAndVersionsTab(
     onRunCodecPreview: () -> Unit,
     onExportSingle: (MasteringExportFormat, Int, (ByteArray) -> Unit) -> Unit,
     onExportBatch: (Set<MasteringExportFormat>, Int) -> Unit,
+    onBuildJsonReport: (() -> String?)? = null,
+    onBuildPdfReport: (() -> ByteArray?)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var selectedFormat by remember { mutableStateOf(MasteringExportFormat.WAV_16) }
     var targetSr by remember { mutableIntStateOf(48000) }
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingJsonBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingPdfBytes by remember { mutableStateOf<ByteArray?>(null) }
+
+    val saveJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val b = pendingJsonBytes
+        pendingJsonBytes = null
+        if (uri != null && b != null) {
+            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(b) } }
+        }
+    }
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val b = pendingPdfBytes
+        pendingPdfBytes = null
+        if (uri != null && b != null) {
+            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(b) } }
+        }
+    }
 
     val saveDocLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(selectedFormat.mimeType)
@@ -309,6 +332,35 @@ fun MasteringExportAndVersionsTab(
                     fontSize = 10.sp,
                     fontFamily = JetBrainsMonoFontFamily
                 )
+            }
+
+            if (onBuildJsonReport != null || onBuildPdfReport != null) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onBuildJsonReport != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val text = onBuildJsonReport() ?: return@OutlinedButton
+                                pendingJsonBytes = text.toByteArray(Charsets.UTF_8)
+                                saveJsonLauncher.launch("pulseforge_mastering_report.json")
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("mastering_report_json_btn")
+                        ) {
+                            Text("Rapport JSON", fontSize = 11.sp)
+                        }
+                    }
+                    if (onBuildPdfReport != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val pdf = onBuildPdfReport() ?: return@OutlinedButton
+                                pendingPdfBytes = pdf
+                                savePdfLauncher.launch("pulseforge_mastering_report.pdf")
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("mastering_report_pdf_btn")
+                        ) {
+                            Text("Rapport PDF", fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         }
 
