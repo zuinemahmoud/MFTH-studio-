@@ -124,6 +124,33 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
     private val _mixReturnSuggestions = MutableStateFlow<List<MixReturnSuggestion>>(emptyList())
     val mixReturnSuggestions: StateFlow<List<MixReturnSuggestion>> = _mixReturnSuggestions.asStateFlow()
 
+    // M5 Tags, IDs, Fingerprint, Watermark & Album
+    private val m5Prefs = application.getSharedPreferences("pulseforge_mastering_m5", android.content.Context.MODE_PRIVATE)
+    private val _tags = MutableStateFlow(AudioTags())
+    val tags: StateFlow<AudioTags> = _tags.asStateFlow()
+    private val _tagCleanupPreview = MutableStateFlow<TagCleanupPreview?>(null)
+    val tagCleanupPreview: StateFlow<TagCleanupPreview?> = _tagCleanupPreview.asStateFlow()
+    private val _tagSuggestion = MutableStateFlow<TagSuggestion?>(null)
+    val tagSuggestion: StateFlow<TagSuggestion?> = _tagSuggestion.asStateFlow()
+    private val _fingerprint = MutableStateFlow<AcousticFingerprint?>(null)
+    val fingerprint: StateFlow<AcousticFingerprint?> = _fingerprint.asStateFlow()
+    private val _acoustIdKey = MutableStateFlow(m5Prefs.getString("acoustid_key", "").orEmpty())
+    val acoustIdKey: StateFlow<String> = _acoustIdKey.asStateFlow()
+    private val _lookupMatches = MutableStateFlow<List<AudioLookupMatch>>(emptyList())
+    val lookupMatches: StateFlow<List<AudioLookupMatch>> = _lookupMatches.asStateFlow()
+    private val _lookupBusy = MutableStateFlow(false)
+    val lookupBusy: StateFlow<Boolean> = _lookupBusy.asStateFlow()
+    private val _watermark = MutableStateFlow(WatermarkSettings())
+    val watermark: StateFlow<WatermarkSettings> = _watermark.asStateFlow()
+    private val _watermarkDetection = MutableStateFlow<WatermarkDetectionResult?>(null)
+    val watermarkDetection: StateFlow<WatermarkDetectionResult?> = _watermarkDetection.asStateFlow()
+    private val _albumTracks = MutableStateFlow<List<AlbumTrackItem>>(emptyList())
+    private val albumFingerprints = mutableMapOf<String, AcousticFingerprint>()
+    private val _albumUseAesCap = MutableStateFlow(true)
+    val albumUseAesCap: StateFlow<Boolean> = _albumUseAesCap.asStateFlow()
+    private val _albumSummary = MutableStateFlow(AlbumCoherenceSummary(-14.0, -14.0, 0.0, 0.0, 0.0, emptyList()))
+    val albumSummary: StateFlow<AlbumCoherenceSummary> = _albumSummary.asStateFlow()
+
     private var activeJob: Job? = null
     private var renderJob: Job? = null
     private var aiJob: Job? = null
@@ -493,8 +520,13 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         _progress.value = MasteringProgress(true, 0.2f, "Rendu haute qualité (${format.label})…")
         viewModelScope.launch(Dispatchers.IO) {
             val processed = renderWithChain(orig, _chain.value, highQuality = true, forExport = true)
+            val wmBuffer = MasteringWatermark.embed(processed.buffer, _watermark.value)
             _progress.value = MasteringProgress(true, 0.65f, "Encodage ${format.extension.uppercase()} ${sampleRate / 1000} kHz…")
-            val res = MasteringExporter.exportToBytes(getApplication(), processed.buffer, format, sampleRate)
+            val res = MasteringExporter.exportToBytes(getApplication(), wmBuffer, format, sampleRate).map { raw ->
+                if (format == MasteringExportFormat.WAV_16 || format == MasteringExportFormat.WAV_24) {
+                    MasteringTagsAndIds.writeWavInfoTags(raw, _tags.value)
+                } else raw
+            }
             withContext(Dispatchers.Main) {
                 _progress.value = MasteringProgress(false, 1f, "Export terminé")
                 res.fold(
@@ -512,12 +544,17 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         _progress.value = MasteringProgress(true, 0.1f, "Export multiple (${formats.size} formats)…")
         viewModelScope.launch(Dispatchers.IO) {
             val processed = renderWithChain(orig, _chain.value, highQuality = true, forExport = true)
+            val wmBuffer = MasteringWatermark.embed(processed.buffer, _watermark.value)
             val dir = File(ctx.filesDir, "masters").apply { mkdirs() }
             val safe = _selectedSource.value.displayName.lowercase().replace(Regex("[^a-z0-9_-]"), "_").take(20).ifBlank { "master" }
             var done = 0
             val saved = mutableListOf<String>()
             for (fmt in formats) {
-                val res = MasteringExporter.exportToBytes(ctx, processed.buffer, fmt, sampleRate)
+                val res = MasteringExporter.exportToBytes(ctx, wmBuffer, fmt, sampleRate).map { raw ->
+                    if (fmt == MasteringExportFormat.WAV_16 || fmt == MasteringExportFormat.WAV_24) {
+                        MasteringTagsAndIds.writeWavInfoTags(raw, _tags.value)
+                    } else raw
+                }
                 res.onSuccess { bytes ->
                     val file = File(dir, "${safe}_${sampleRate}_${fmt.name.lowercase()}.${fmt.extension}")
                     file.writeBytes(bytes)
@@ -845,6 +882,207 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
+    // ---- M5: Tags, ISO IDs, Chromaprint/AcoustID, Watermark & Album ----
+
+    fun updateTags(next: AudioTags) { _tags.value = next }
+    fun previewTagCleanup(preserveRights: Boolean) {
+        _tagCleanupPreview.value = MasteringTagsAndIds.previewCleanup(_tags.value, preserveRights)
+    }
+    fun applyTagCleanup() {
+        val prev = _tagCleanupPreview.value ?: return
+        _tags.value = prev.cleaned
+        _tagCleanupPreview.value = null
+        _statusMessage.value = "Tags nettoyés (${prev.diffs.size} champ(s) corrigé(s))."
+    }
+    fun dismissTagCleanup() { _tagCleanupPreview.value = null }
+
+    fun suggestTags(project: PulseForgeProject) {
+        _tagSuggestion.value = MasteringTagsAndIds.suggestMetadataLocally(_masteredAnalysis.value ?: _analysis.value, project)
+    }
+    fun applyTagSuggestion() {
+        val s = _tagSuggestion.value ?: return
+        _tags.value = _tags.value.copy(
+            title = s.title,
+            genre = s.genre,
+            mood = s.mood,
+            keywords = s.keywords
+        )
+        _tagSuggestion.value = null
+        _statusMessage.value = "Suggestions appliquées."
+    }
+    fun dismissTagSuggestion() { _tagSuggestion.value = null }
+
+    fun computeFingerprint() {
+        val buf = masteredPreviewBuffer ?: sourcePreviewBuffer ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            val fp = MasteringFingerprintAndLookup.computeFingerprint(buf)
+            withContext(Dispatchers.Main) {
+                _fingerprint.value = fp
+                _statusMessage.value = "Empreinte Chromaprint calculée (${fp.subFingerprints.size} sous-empreintes)."
+            }
+        }
+    }
+
+    fun updateAcoustIdKey(key: String) {
+        _acoustIdKey.value = key
+        m5Prefs.edit().putString("acoustid_key", key.trim()).apply()
+    }
+
+    fun lookupAcoustId() {
+        val buf = masteredPreviewBuffer ?: sourcePreviewBuffer ?: return
+        _lookupBusy.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val fp = _fingerprint.value ?: MasteringFingerprintAndLookup.computeFingerprint(buf)
+            val res = MasteringFingerprintAndLookup.lookupAcoustIdAndMusicBrainz(fp, _acoustIdKey.value)
+            withContext(Dispatchers.Main) {
+                _fingerprint.value = fp
+                _lookupBusy.value = false
+                res.fold(
+                    onSuccess = { list ->
+                        _lookupMatches.value = list
+                        _statusMessage.value = if (list.isEmpty()) "Aucune correspondance AcoustID trouvée." else "${list.size} correspondance(s) trouvée(s)."
+                    },
+                    onFailure = { err -> _statusMessage.value = "AcoustID : ${err.message}" }
+                )
+            }
+        }
+    }
+
+    fun applyLookupMatch(m: AudioLookupMatch) {
+        _tags.value = _tags.value.copy(
+            title = m.title.ifBlank { _tags.value.title },
+            artist = m.artist.ifBlank { _tags.value.artist },
+            album = m.release.ifBlank { _tags.value.album },
+            isrc = m.isrc.ifBlank { _tags.value.isrc },
+            acoustId = m.acoustId.ifBlank { _tags.value.acoustId },
+            musicBrainzId = m.recordingId.ifBlank { _tags.value.musicBrainzId }
+        )
+        _statusMessage.value = "Métadonnées importées depuis AcoustID / MusicBrainz."
+    }
+
+    fun updateWatermark(transform: (WatermarkSettings) -> WatermarkSettings) {
+        _watermark.value = transform(_watermark.value)
+        renderMasteredPreview()
+    }
+
+    fun detectWatermarkOnCurrent() {
+        val buf = masteredPreviewBuffer ?: sourcePreviewBuffer ?: return
+        val wm = _watermark.value
+        val candidate = if (wm.enabledOnExport && wm.ownerId.isNotBlank() && wm.secretKey.isNotBlank()) {
+            MasteringWatermark.embed(buf, wm)
+        } else buf
+        _watermarkDetection.value = MasteringWatermark.detect(candidate, wm.secretKey)
+    }
+
+    fun toggleAlbumAesCap(enabled: Boolean) {
+        _albumUseAesCap.value = enabled
+        recomputeAlbumSummary()
+    }
+
+    fun addCurrentTrackToAlbum() {
+        val ana = _masteredAnalysis.value ?: _analysis.value ?: return
+        val buf = masteredPreviewBuffer ?: sourcePreviewBuffer ?: return
+        val id = "alb_${System.currentTimeMillis()}"
+        viewModelScope.launch(Dispatchers.Default) {
+            val fp = MasteringFingerprintAndLookup.computeFingerprint(buf)
+            val item = AlbumTrackItem(
+                id = id,
+                name = _tags.value.title.ifBlank { ana.sourceName },
+                integratedLufs = ana.loudness.integratedLufs,
+                truePeakDbTp = ana.levels.truePeakDbTp,
+                centroidHz = ana.spectrum.centroidHz,
+                durationSec = ana.durationSeconds,
+                tags = _tags.value,
+                fingerprintHashCount = fp.subFingerprints.size
+            )
+            withContext(Dispatchers.Main) {
+                albumFingerprints[id] = fp
+                _albumTracks.value = _albumTracks.value + item
+                recomputeAlbumSummary()
+                _statusMessage.value = "Titre « ${item.name} » ajouté à l'album."
+            }
+        }
+    }
+
+    fun importAlbumTrack(uri: Uri) {
+        val ctx = getApplication<Application>()
+        val name = AudioFileDecoder.queryDisplayName(ctx, uri)
+        viewModelScope.launch(Dispatchers.IO) {
+            var stream: MasteringAudioStream? = null
+            try {
+                stream = MasteringSourceHelper.openFileStream(ctx, uri, name)
+                val sr = stream.sampleRate
+                val analyzer = MasteringAnalyzer(sr, name, _target.value)
+                val block = FloatArray(4096 * 2)
+                val maxPreview = sr * 12
+                val preview = FloatArray(maxPreview * 2)
+                var cur = 0
+                while (isActive) {
+                    val f = stream.readBlock(block, 4096)
+                    if (f <= 0) break
+                    analyzer.processBlock(block, f)
+                    val copy = minOf(f, maxPreview - cur)
+                    if (copy > 0) { System.arraycopy(block, 0, preview, cur * 2, copy * 2); cur += copy }
+                }
+                val ana = analyzer.finalizeAnalysis()
+                val fp = MasteringFingerprintAndLookup.computeFingerprint(SampleBuffer(sr, 2, preview.copyOf(cur * 2)))
+                val id = "alb_${System.currentTimeMillis()}"
+                val item = AlbumTrackItem(
+                    id = id,
+                    name = name.substringBeforeLast('.'),
+                    integratedLufs = ana.loudness.integratedLufs,
+                    truePeakDbTp = ana.levels.truePeakDbTp,
+                    centroidHz = ana.spectrum.centroidHz,
+                    durationSec = ana.durationSeconds,
+                    tags = AudioTags(title = name.substringBeforeLast('.')),
+                    fingerprintHashCount = fp.subFingerprints.size
+                )
+                withContext(Dispatchers.Main) {
+                    albumFingerprints[id] = fp
+                    _albumTracks.value = _albumTracks.value + item
+                    recomputeAlbumSummary()
+                    _statusMessage.value = "Piste album « ${item.name} » importée."
+                }
+            } catch (t: Throwable) {
+                withContext(Dispatchers.Main) { _statusMessage.value = "Import album échoué : ${t.message}" }
+            } finally {
+                try { stream?.close() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    fun moveAlbumTrack(from: Int, to: Int) {
+        _albumTracks.value = MasteringAlbumManager.moveTrack(_albumTracks.value, from, to)
+        recomputeAlbumSummary()
+    }
+
+    fun removeAlbumTrack(id: String) {
+        albumFingerprints.remove(id)
+        _albumTracks.value = _albumTracks.value.filterNot { it.id == id }
+        recomputeAlbumSummary()
+    }
+
+    fun updateAlbumTrackGap(id: String, gapSec: Double) {
+        _albumTracks.value = _albumTracks.value.map { if (it.id == id) it.copy(gapAfterSec = gapSec.coerceIn(0.0, 8.0)) else it }
+        recomputeAlbumSummary()
+    }
+
+    fun batchCleanAlbumTags() {
+        val (cleaned, count) = MasteringAlbumManager.batchCleanTags(_albumTracks.value, preserveRights = true)
+        _albumTracks.value = cleaned
+        recomputeAlbumSummary()
+        _statusMessage.value = "Nettoyage par lot terminé ($count champ(s) corrigé(s), droits conservés)."
+    }
+
+    private fun recomputeAlbumSummary() {
+        _albumSummary.value = MasteringAlbumManager.computeCoherence(
+            tracks = _albumTracks.value,
+            fingerprints = albumFingerprints,
+            useAesTd1008Cap = _albumUseAesCap.value,
+            targetLufs = _target.value.integratedLufs
+        )
+    }
+
     private data class RenderedMaster(val buffer: SampleBuffer, val maxGrDb: Double)
 
     private fun renderWithChain(
@@ -880,7 +1118,11 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         // Latency compensation: drop leading lookahead frames so A/B stay sample-aligned!
         val aligned = FloatArray(frames * 2)
         System.arraycopy(padded, latency * 2, aligned, 0, frames * 2)
-        return RenderedMaster(SampleBuffer(sr, 2, aligned), dsp.maxLimiterReductionDb)
+        val outBuf = SampleBuffer(sr, 2, aligned)
+        val finalBuf = if (!forExport && _watermark.value.audiblePreviewTag) {
+            MasteringWatermark.applyAudiblePreviewTag(outBuf)
+        } else outBuf
+        return RenderedMaster(finalBuf, dsp.maxLimiterReductionDb)
     }
 
     private fun renderMasteredPreview() {

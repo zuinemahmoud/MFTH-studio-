@@ -102,7 +102,9 @@ enum class MasteringQuickActionKind {
     AI_PROMPT,
     OPEN_PLATFORMS,
     OPEN_MIX_RETURN,
-    OPEN_EXPORT
+    OPEN_EXPORT,
+    OPEN_TAGS_IDENTIFY,
+    OPEN_TAGS_CLEAN
 }
 
 data class MasteringQuickAction(
@@ -134,6 +136,8 @@ object MasteringQuickActionsCatalog {
         MasteringQuickAction("like_ref", "Comme la réf.", "Aligne la couleur tonale sur ma référence importée (±6 dB).", accentKey = "amber"),
         MasteringQuickAction("platforms", "Vérif. plateformes", kind = MasteringQuickActionKind.OPEN_PLATFORMS, accentKey = "mint"),
         MasteringQuickAction("fix_mix", "Corriger le mix", kind = MasteringQuickActionKind.OPEN_MIX_RETURN, accentKey = "amber"),
+        MasteringQuickAction("identify", "Identifier morceau", kind = MasteringQuickActionKind.OPEN_TAGS_IDENTIFY, accentKey = "cyan"),
+        MasteringQuickAction("clean_tags", "Nettoyer tags", kind = MasteringQuickActionKind.OPEN_TAGS_CLEAN, accentKey = "coral"),
         MasteringQuickAction("export_pack", "Exporter le pack", kind = MasteringQuickActionKind.OPEN_EXPORT, accentKey = "mint")
     )
 }

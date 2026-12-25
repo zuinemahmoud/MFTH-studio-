@@ -86,6 +86,7 @@ fun MasteringAiTab(
     onOpenMixer: () -> Unit,
     onOpenPlatforms: () -> Unit,
     onOpenExport: () -> Unit,
+    onOpenTags: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var inputText by remember { mutableStateOf("") }
@@ -132,6 +133,8 @@ fun MasteringAiTab(
                             MasteringQuickActionKind.OPEN_PLATFORMS -> onOpenPlatforms()
                             MasteringQuickActionKind.OPEN_MIX_RETURN -> showMixReturns = true
                             MasteringQuickActionKind.OPEN_EXPORT -> onOpenExport()
+                            MasteringQuickActionKind.OPEN_TAGS_IDENTIFY,
+                            MasteringQuickActionKind.OPEN_TAGS_CLEAN -> onOpenTags?.invoke()
                         }
                     }
                 }

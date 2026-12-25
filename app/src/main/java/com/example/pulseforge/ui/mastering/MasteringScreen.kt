@@ -39,8 +39,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Stop
@@ -112,6 +114,8 @@ private enum class MasteringSubTab(val label: String, val icon: ImageVector, val
     REFERENCE("Référence", Icons.Filled.CompareArrows, "mastering_sub_reference"),
     PLATFORMS("Plateformes", Icons.Filled.Public, "mastering_sub_platforms"),
     AI("Assistant IA", Icons.Filled.AutoAwesome, "mastering_sub_ai"),
+    TAGS("Tags & ID", Icons.Filled.Fingerprint, "mastering_sub_tags"),
+    ALBUM("Album", Icons.Filled.LibraryMusic, "mastering_sub_album"),
     EXPORT("Export", Icons.Filled.Download, "mastering_sub_export")
 }
 
@@ -153,6 +157,17 @@ fun MasteringScreen(
     val aiProgressText by masteringViewModel.aiProgressText.collectAsStateWithLifecycle()
     val guardrailAlerts by masteringViewModel.guardrailAlerts.collectAsStateWithLifecycle()
     val mixReturns by masteringViewModel.mixReturnSuggestions.collectAsStateWithLifecycle()
+    val tags by masteringViewModel.tags.collectAsStateWithLifecycle()
+    val tagCleanupPreview by masteringViewModel.tagCleanupPreview.collectAsStateWithLifecycle()
+    val tagSuggestion by masteringViewModel.tagSuggestion.collectAsStateWithLifecycle()
+    val fingerprint by masteringViewModel.fingerprint.collectAsStateWithLifecycle()
+    val acoustIdKey by masteringViewModel.acoustIdKey.collectAsStateWithLifecycle()
+    val lookupMatches by masteringViewModel.lookupMatches.collectAsStateWithLifecycle()
+    val lookupBusy by masteringViewModel.lookupBusy.collectAsStateWithLifecycle()
+    val watermark by masteringViewModel.watermark.collectAsStateWithLifecycle()
+    val watermarkDetection by masteringViewModel.watermarkDetection.collectAsStateWithLifecycle()
+    val albumSummary by masteringViewModel.albumSummary.collectAsStateWithLifecycle()
+    val albumUseAesCap by masteringViewModel.albumUseAesCap.collectAsStateWithLifecycle()
     val statusMessage by masteringViewModel.statusMessage.collectAsStateWithLifecycle()
 
     var activeSubTab by remember { mutableStateOf(MasteringSubTab.SUMMARY) }
@@ -523,7 +538,43 @@ fun MasteringScreen(
                         },
                         onOpenMixer = { onOpenMixer?.invoke() },
                         onOpenPlatforms = { activeSubTab = MasteringSubTab.PLATFORMS },
-                        onOpenExport = { activeSubTab = MasteringSubTab.EXPORT }
+                        onOpenExport = { activeSubTab = MasteringSubTab.EXPORT },
+                        onOpenTags = { activeSubTab = MasteringSubTab.TAGS }
+                    )
+                    MasteringSubTab.TAGS -> MasteringTagsTab(
+                        tags = tags,
+                        cleanupPreview = tagCleanupPreview,
+                        tagSuggestion = tagSuggestion,
+                        fingerprint = fingerprint,
+                        acoustIdKey = acoustIdKey,
+                        lookupMatches = lookupMatches,
+                        lookupBusy = lookupBusy,
+                        watermark = watermark,
+                        watermarkDetection = watermarkDetection,
+                        onUpdateTags = masteringViewModel::updateTags,
+                        onPreviewCleanup = masteringViewModel::previewTagCleanup,
+                        onApplyCleanup = masteringViewModel::applyTagCleanup,
+                        onDismissCleanup = masteringViewModel::dismissTagCleanup,
+                        onSuggestTags = { masteringViewModel.suggestTags(project) },
+                        onApplySuggestion = masteringViewModel::applyTagSuggestion,
+                        onDismissSuggestion = masteringViewModel::dismissTagSuggestion,
+                        onComputeFingerprint = masteringViewModel::computeFingerprint,
+                        onAcoustIdKeyChange = masteringViewModel::updateAcoustIdKey,
+                        onLookupAcoustId = masteringViewModel::lookupAcoustId,
+                        onApplyLookupMatch = masteringViewModel::applyLookupMatch,
+                        onUpdateWatermark = masteringViewModel::updateWatermark,
+                        onDetectWatermark = masteringViewModel::detectWatermarkOnCurrent
+                    )
+                    MasteringSubTab.ALBUM -> MasteringAlbumTab(
+                        summary = albumSummary,
+                        useAesCap = albumUseAesCap,
+                        onToggleAesCap = masteringViewModel::toggleAlbumAesCap,
+                        onAddCurrentTrack = masteringViewModel::addCurrentTrackToAlbum,
+                        onImportTrack = masteringViewModel::importAlbumTrack,
+                        onMoveTrack = masteringViewModel::moveAlbumTrack,
+                        onRemoveTrack = masteringViewModel::removeAlbumTrack,
+                        onUpdateGap = masteringViewModel::updateAlbumTrackGap,
+                        onBatchCleanTags = masteringViewModel::batchCleanAlbumTags
                     )
                     MasteringSubTab.EXPORT -> MasteringExportAndVersionsTab(
                         beforeAnalysis = current,
