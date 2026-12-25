@@ -34,6 +34,11 @@ data class AudioTelemetrySnapshot(
     val peakRight: Float = 0f,
     val rmsLeft: Float = 0f,
     val rmsRight: Float = 0f,
+    val channelPeaks: FloatArray = FloatArray(0),
+    val channelRms: FloatArray = FloatArray(0),
+    val channelGrDb: FloatArray = FloatArray(0),
+    val masterGrDb: Float = 0f,
+    val liveBpm: Float = 122f,
     val uptimeSeconds: Long = 0L,
     val engineModeLabel: String = "AudioTrack Low-Latency Float"
 )
@@ -57,6 +62,9 @@ class PulseAudioEngine(
     private val patternRef = AtomicReference(PatternSnapshot.fromProject(initialProject))
     private val running = AtomicBoolean(false)
     private var audioThread: Thread? = null
+
+    // Lock-free live performance FX parameters (Stutter, Tape-Stop, XY filter sweep)
+    val liveFxState = LiveFxState()
 
     // Lock-free volatile telemetry written by audio thread, read by UI at ~30-60 Hz
     @Volatile var isPlaying: Boolean = false
@@ -85,10 +93,20 @@ class PulseAudioEngine(
         private set
     @Volatile var rmsRight: Float = 0f
         private set
+    @Volatile var masterGrDb: Float = 0f
+        private set
+    @Volatile var liveBpm: Float = initialProject.bpm
+        private set
     @Volatile var engineUptimeSeconds: Long = 0L
         private set
     @Volatile var engineModeLabel: String = "Initialisation…"
         private set
+
+    // Written on audio thread, copied lazily on UI thread in readTelemetry()
+    private val telemetryChPeaks = FloatArray(MixerRuntime.MAX_MIX_CHANNELS)
+    private val telemetryChRms = FloatArray(MixerRuntime.MAX_MIX_CHANNELS)
+    private val telemetryChGrDb = FloatArray(MixerRuntime.MAX_MIX_CHANNELS)
+    @Volatile private var telemetryChannelCount: Int = initialProject.channels.size.coerceAtMost(MixerRuntime.MAX_MIX_CHANNELS)
 
     // Initial state cached for thread startup
     @Volatile private var pendingBpm: Float = initialProject.bpm
@@ -167,6 +185,7 @@ class PulseAudioEngine(
     fun readTelemetry(): AudioTelemetrySnapshot {
         val sr = sampleRateHz.coerceAtLeast(8000)
         val latencyMs = (currentBufferFrames.toFloat() / sr.toFloat()) * 1000f
+        val count = telemetryChannelCount.coerceIn(0, MixerRuntime.MAX_MIX_CHANNELS)
         return AudioTelemetrySnapshot(
             isPlaying = isPlaying,
             sampleRateHz = sr,
@@ -182,6 +201,11 @@ class PulseAudioEngine(
             peakRight = peakRight,
             rmsLeft = rmsLeft,
             rmsRight = rmsRight,
+            channelPeaks = telemetryChPeaks.copyOf(count),
+            channelRms = telemetryChRms.copyOf(count),
+            channelGrDb = telemetryChGrDb.copyOf(count),
+            masterGrDb = masterGrDb,
+            liveBpm = liveBpm,
             uptimeSeconds = engineUptimeSeconds,
             engineModeLabel = engineModeLabel
         )
@@ -297,6 +321,8 @@ class PulseAudioEngine(
         )
         val voices = DrumVoicePool(maxVoices = 64, sampleRate = nativeSr.toFloat())
         val limiter = MasterLimiter(sampleRate = nativeSr.toFloat())
+        val mixerRuntime = MixerRuntime(sampleRate = nativeSr.toFloat(), maxBlockFrames = blockFrames)
+        val liveFx = LiveFxProcessor(sampleRate = nativeSr.toFloat())
         val cmdSlot = AudioCommandQueue.CommandSlot()
 
         var playing = false
@@ -333,6 +359,8 @@ class PulseAudioEngine(
                             isPlaying = false
                             clock.reset()
                             voices.resetAll()
+                            mixerRuntime.reset()
+                            liveFx.reset()
                             limiter.reset()
                             currentStep = 0
                             currentTick = 0.0
@@ -343,17 +371,28 @@ class PulseAudioEngine(
                         AudioCommandQueue.CMD_SET_METRONOME -> metronome = cmdSlot.arg0 != 0
                         AudioCommandQueue.CMD_TRIGGER_DRUM -> {
                             val pan = (cmdSlot.arg1 / 10000f) - 1f
+                            val snap = patternRef.get()
+                            var matchedCh = -1
+                            if (cmdSlot.arg0 != METRO_ORDINAL) {
+                                for (idx in 0 until snap.channelCount) {
+                                    if (snap.channelTypeOrdinals[idx] == cmdSlot.arg0) {
+                                        matchedCh = idx
+                                        break
+                                    }
+                                }
+                            }
                             voices.trigger(
                                 drumTypeOrdinal = cmdSlot.arg0,
                                 vel = cmdSlot.fArg0,
                                 channelVolume = cmdSlot.fArg1,
-                                pan = pan.coerceIn(-1f, 1f)
+                                pan = pan.coerceIn(-1f, 1f),
+                                channelIndex = matchedCh
                             )
                         }
                     }
                 }
 
-                // 2. Render exact block using shared DSP engine method
+                // 2. Render exact block using shared DSP engine method (with full Mixer/FX/Automations)
                 val snapshot = patternRef.get()
                 probSeed = renderBlock(
                     outStereo = renderBuffer,
@@ -365,7 +404,10 @@ class PulseAudioEngine(
                     playing = playing,
                     metronomeEnabled = metronome,
                     masterVolume = masterVol,
-                    probSeedIn = probSeed
+                    probSeedIn = probSeed,
+                    mixerRuntime = mixerRuntime,
+                    liveFxProcessor = liveFx,
+                    liveFxState = liveFxState
                 )
 
                 // 3. Compute metering without allocating
@@ -393,6 +435,15 @@ class PulseAudioEngine(
                 peakRight = peakRDecay
                 rmsLeft = sqrt(sumSqL / blockFrames)
                 rmsRight = sqrt(sumSqR / blockFrames)
+                val chTelemetryCount = minOf(snapshot.channelCount, MixerRuntime.MAX_MIX_CHANNELS)
+                telemetryChannelCount = chTelemetryCount
+                for (c in 0 until chTelemetryCount) {
+                    telemetryChPeaks[c] = mixerRuntime.channelPeakDecay[c]
+                    telemetryChRms[c] = mixerRuntime.channelRms[c]
+                    telemetryChGrDb[c] = mixerRuntime.channelGrDb[c]
+                }
+                masterGrDb = mixerRuntime.masterGrDb
+                liveBpm = clock.bpm.toFloat()
                 activeVoices = voices.lastActiveVoices
                 currentStep = clock.currentStepIndex
                 currentTick = clock.currentTick
@@ -463,9 +514,12 @@ class PulseAudioEngine(
             playing: Boolean,
             metronomeEnabled: Boolean,
             masterVolume: Float,
-            probSeedIn: Int
+            probSeedIn: Int,
+            mixerRuntime: MixerRuntime? = null,
+            liveFxProcessor: LiveFxProcessor? = null,
+            liveFxState: LiveFxState? = null
         ): Int {
-            // Clear buffer cleanly
+            // Clear output buffer cleanly
             val totalFloats = frameCount * 2
             var z = 0
             while (z < totalFloats) {
@@ -476,29 +530,66 @@ class PulseAudioEngine(
             var seed = probSeedIn
             clock.setStepCount(snapshot.stepCount)
 
-            if (!playing) {
-                voices.renderAdditive(outStereo, 0, frameCount, snapshot.channelMutedEffective, snapshot.channelCount)
+            if (mixerRuntime == null) {
+                // Legacy flat render path
+                if (!playing) {
+                    voices.renderAdditive(outStereo, 0, frameCount, snapshot.channelMutedEffective, snapshot.channelCount)
+                    limiter.processBlock(outStereo, frameCount, masterVolume)
+                    return seed
+                }
+                var segmentStart = 0
+                for (f in 0 until frameCount) {
+                    val triggeredStep = clock.advanceOneSample()
+                    if (triggeredStep >= 0) {
+                        if (f > segmentStart) {
+                            voices.renderAdditive(outStereo, segmentStart, f - segmentStart, snapshot.channelMutedEffective, snapshot.channelCount)
+                            segmentStart = f
+                        }
+                        if (metronomeEnabled && (triggeredStep % 4 == 0)) {
+                            voices.trigger(METRO_ORDINAL, if (triggeredStep % 16 == 0) 0.9f else 0.55f, 0.72f, 0f, -1, triggeredStep % 16 == 0)
+                        }
+                        seed = triggerStepChannels(snapshot, triggeredStep, voices, seed)
+                    }
+                }
+                if (frameCount > segmentStart) {
+                    voices.renderAdditive(outStereo, segmentStart, frameCount - segmentStart, snapshot.channelMutedEffective, snapshot.channelCount)
+                }
                 limiter.processBlock(outStereo, frameCount, masterVolume)
                 return seed
             }
 
-            // Sample-accurate sub-block rendering: whenever a step triggers, flush voices up to that sample
+            // Full per-channel mixer, FX, sidechain, send buses & automation path
+            val chCount = minOf(snapshot.channelCount, mixerRuntime.maxChannels)
+            mixerRuntime.clearBlockBuffers(frameCount, chCount)
+            mixerRuntime.evaluateAutomations(snapshot, clock.currentTick)
+            val autoBpm = mixerRuntime.autoBpmOverride
+            if (!autoBpm.isNaN()) {
+                clock.setBpm(autoBpm.toDouble())
+            }
+
+            if (!playing) {
+                for (c in 0 until chCount) {
+                    voices.renderAdditive(mixerRuntime.channelBufs[c], 0, frameCount, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = c)
+                }
+                voices.renderAdditive(mixerRuntime.metroBuf, 0, frameCount, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = -1)
+                mixerRuntime.processAndSum(outStereo, frameCount, snapshot, clock.bpm.toFloat())
+                limiter.processBlock(outStereo, frameCount, masterVolume)
+                return seed
+            }
+
             var segmentStart = 0
             for (f in 0 until frameCount) {
                 val triggeredStep = clock.advanceOneSample()
                 if (triggeredStep >= 0) {
                     if (f > segmentStart) {
-                        voices.renderAdditive(
-                            outStereo,
-                            segmentStart,
-                            f - segmentStart,
-                            snapshot.channelMutedEffective,
-                            snapshot.channelCount
-                        )
+                        val segLen = f - segmentStart
+                        for (c in 0 until chCount) {
+                            voices.renderAdditive(mixerRuntime.channelBufs[c], segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = c)
+                        }
+                        voices.renderAdditive(mixerRuntime.metroBuf, segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = -1)
                         segmentStart = f
                     }
 
-                    // Metronome click on quarter notes (steps 0, 4, 8, 12, ...)
                     if (metronomeEnabled && (triggeredStep % 4 == 0)) {
                         voices.trigger(
                             drumTypeOrdinal = METRO_ORDINAL,
@@ -510,45 +601,57 @@ class PulseAudioEngine(
                         )
                     }
 
-                    // Trigger all active channels at triggeredStep (honoring step probability)
-                    val chCount = snapshot.channelCount
-                    for (c in 0 until chCount) {
-                        if (snapshot.channelMutedEffective[c]) continue
-                        val flatIdx = snapshot.stepIndex(c, triggeredStep)
-                        if (!snapshot.stepActive[flatIdx]) continue
-                        val prob = snapshot.stepProbability[flatIdx]
-                        if (prob < 0.999f) {
-                            seed = FastDspMath.nextSeed(seed)
-                            if (FastDspMath.seedToUnit(seed) > prob) continue
-                        }
-                        voices.trigger(
-                            drumTypeOrdinal = snapshot.channelTypeOrdinals[c],
-                            vel = snapshot.stepVelocity[flatIdx],
-                            channelVolume = snapshot.channelVolumes[c],
-                            pan = snapshot.channelPans[c],
-                            channelIndex = c
-                        )
-                    }
+                    seed = triggerStepChannels(snapshot, triggeredStep, voices, seed)
                 }
             }
 
             if (frameCount > segmentStart) {
-                voices.renderAdditive(
-                    outStereo,
-                    segmentStart,
-                    frameCount - segmentStart,
-                    snapshot.channelMutedEffective,
-                    snapshot.channelCount
-                )
+                val segLen = frameCount - segmentStart
+                for (c in 0 until chCount) {
+                    voices.renderAdditive(mixerRuntime.channelBufs[c], segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = c)
+                }
+                voices.renderAdditive(mixerRuntime.metroBuf, segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = -1)
             }
 
+            mixerRuntime.processAndSum(outStereo, frameCount, snapshot, clock.bpm.toFloat())
+            if (liveFxProcessor != null && liveFxState != null) {
+                liveFxProcessor.processBlock(outStereo, frameCount, clock.bpm.toFloat(), liveFxState)
+            }
             limiter.processBlock(outStereo, frameCount, masterVolume)
             return seed
         }
 
+        private fun triggerStepChannels(
+            snapshot: PatternSnapshot,
+            triggeredStep: Int,
+            voices: DrumVoicePool,
+            seedIn: Int
+        ): Int {
+            var seed = seedIn
+            val chCount = snapshot.channelCount
+            for (c in 0 until chCount) {
+                if (snapshot.channelMutedEffective[c]) continue
+                val flatIdx = snapshot.stepIndex(c, triggeredStep)
+                if (!snapshot.stepActive[flatIdx]) continue
+                val prob = snapshot.stepProbability[flatIdx]
+                if (prob < 0.999f) {
+                    seed = FastDspMath.nextSeed(seed)
+                    if (FastDspMath.seedToUnit(seed) > prob) continue
+                }
+                voices.trigger(
+                    drumTypeOrdinal = snapshot.channelTypeOrdinals[c],
+                    vel = snapshot.stepVelocity[flatIdx],
+                    channelVolume = snapshot.channelVolumes[c],
+                    pan = snapshot.channelPans[c],
+                    channelIndex = c
+                )
+            }
+            return seed
+        }
+
         /**
-         * Offline renderer using the exact same DSP path as the live engine.
-         * Ideal for export, resampling (Phase 5), and deterministic DSP unit tests.
+         * Offline renderer using the exact same DSP path (including mixer, FX & automations)
+         * as the live engine.
          */
         fun renderOffline(
             project: PulseForgeProject,
@@ -567,6 +670,7 @@ class PulseAudioEngine(
             )
             val voices = DrumVoicePool(maxVoices = 64, sampleRate = sampleRate.toFloat())
             val limiter = MasterLimiter(sampleRate = sampleRate.toFloat())
+            val mixerRuntime = MixerRuntime(sampleRate = sampleRate.toFloat(), maxBlockFrames = blockSize)
 
             var framesDone = 0
             var seed = 0x51F7D29B
@@ -582,7 +686,8 @@ class PulseAudioEngine(
                     playing = true,
                     metronomeEnabled = project.metronomeEnabled,
                     masterVolume = project.masterVolume,
-                    probSeedIn = seed
+                    probSeedIn = seed,
+                    mixerRuntime = mixerRuntime
                 )
                 System.arraycopy(block, 0, out, framesDone * 2, n * 2)
                 framesDone += n

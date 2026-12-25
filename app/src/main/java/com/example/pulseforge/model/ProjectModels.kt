@@ -113,6 +113,15 @@ data class PlaylistClip(
 )
 
 @Serializable
+enum class AutomationLfoShape(val label: String) {
+    NONE("Aucune"),
+    SINE("Sinus"),
+    TRIANGLE("Triangle"),
+    SAW("Scie"),
+    SQUARE("Carré")
+}
+
+@Serializable
 data class AutomationPoint(
     val tick: Long,
     val value: Float,
@@ -122,7 +131,12 @@ data class AutomationPoint(
 @Serializable
 data class AutomationLane(
     val targetParam: String,
-    val points: List<AutomationPoint> = emptyList()
+    val points: List<AutomationPoint> = emptyList(),
+    val enabled: Boolean = true,
+    val lfoShape: AutomationLfoShape = AutomationLfoShape.NONE,
+    val lfoRateBeats: Float = 1f,
+    val lfoDepth: Float = 0f,
+    val lfoCenter: Float = 0.5f
 )
 
 @Serializable
@@ -133,9 +147,47 @@ data class MixerChannelData(
     val eqLowDb: Float = 0f,
     val eqMidDb: Float = 0f,
     val eqHighDb: Float = 0f,
+    val filterEnabled: Boolean = false,
+    val filterCutoffHz: Float = 18000f,
+    val filterResonance: Float = 0.1f,
+    val filterMode: String = "LP",
+    val saturation: Float = 0f,
+    val compEnabled: Boolean = false,
+    val compThresholdDb: Float = -14f,
+    val compRatio: Float = 3f,
+    val compAttackMs: Float = 8f,
+    val compReleaseMs: Float = 120f,
+    val sidechainSourceId: String? = null,
+    val sidechainAmount: Float = 0f,
     val sendDelay: Float = 0f,
     val sendReverb: Float = 0f
 )
+
+@Serializable
+data class MasterFxData(
+    val delayEnabled: Boolean = true,
+    val delayDivision: String = "1/8D",
+    val delayFeedback: Float = 0.36f,
+    val delayMix: Float = 0.25f,
+    val delayToneHz: Float = 4500f,
+    val reverbEnabled: Boolean = true,
+    val reverbSize: Float = 0.58f,
+    val reverbDamping: Float = 0.45f,
+    val reverbMix: Float = 0.28f,
+    val filterEnabled: Boolean = false,
+    val filterCutoffHz: Float = 18000f,
+    val filterResonance: Float = 0.1f,
+    val compEnabled: Boolean = false,
+    val compThresholdDb: Float = -6f,
+    val compRatio: Float = 2f,
+    val compAttackMs: Float = 12f,
+    val compReleaseMs: Float = 140f,
+    val saturation: Float = 0f
+) {
+    companion object {
+        val DELAY_DIVISIONS = listOf("1/4", "1/8", "1/8D", "1/16", "1/8T")
+    }
+}
 
 @Serializable
 data class PulseForgeProject(
@@ -154,10 +206,14 @@ data class PulseForgeProject(
     val clips: List<PlaylistClip> = emptyList(),
     val automations: List<AutomationLane> = emptyList(),
     val mixer: List<MixerChannelData> = emptyList(),
+    val masterFx: MasterFxData = MasterFxData(),
     val updatedAtEpochMs: Long = 0L
 ) {
     val activePattern: PatternData
         get() = patterns.firstOrNull { it.id == activePatternId } ?: patterns.first()
+
+    fun mixerFor(channelId: String): MixerChannelData =
+        mixer.firstOrNull { it.channelId == channelId } ?: MixerChannelData(channelId = channelId)
 
     companion object {
         const val MAX_STEPS = 64

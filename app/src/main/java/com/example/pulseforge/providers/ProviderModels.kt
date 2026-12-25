@@ -1,0 +1,119 @@
+package com.example.pulseforge.providers
+
+import kotlinx.serialization.Serializable
+import java.net.URI
+
+@Serializable
+data class CatalogProviderEntry(
+    val id: String,
+    val name: String,
+    val signupUrl: String,
+    val baseUrl: String,
+    val quota: String,
+    val requiresKey: Boolean = true,
+    val requiresAccountId: Boolean = false,
+    val discoveryType: String = "openai"
+)
+
+@Serializable
+data class ProvidersCatalog(
+    val disclaimer: String = "limites indicatives, relevées fin 2026",
+    val providers: List<CatalogProviderEntry> = emptyList()
+)
+
+@Serializable
+enum class ModelSelectionMode {
+    AUTO,
+    MANUAL
+}
+
+@Serializable
+data class ProviderConfig(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val modelId: String = "",
+    val modelMode: ModelSelectionMode = ModelSelectionMode.AUTO,
+    val enabled: Boolean = true,
+    val accountId: String = "",
+    val requiresKey: Boolean = true,
+    val discoveryType: String = "openai",
+    val hasApiKey: Boolean = false,
+    val lastLatencyMs: Long? = null,
+    val lastError: String? = null,
+    val cooldownUntilMs: Long = 0L,
+    val cachedModels: List<String> = emptyList(),
+    val modelsCachedAtMs: Long = 0L
+) {
+    fun resolvedBaseUrl(): String {
+        val trimmed = baseUrl.trim().trimEnd('/')
+        return if (trimmed.contains("{account_id}") && accountId.isNotBlank()) {
+            trimmed.replace("{account_id}", accountId.trim())
+        } else {
+            trimmed
+        }
+    }
+
+    fun isModelCacheFresh(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val twentyFourHoursMs = 24L * 60L * 60L * 1000L
+        return cachedModels.isNotEmpty() && (nowMs - modelsCachedAtMs) < twentyFourHoursMs
+    }
+}
+
+/**
+ * Enforces HTTPS for all public hosts; permits plain HTTP strictly for local/LAN addresses
+ * (e.g. Ollama running on the user's own PC).
+ */
+object ProviderUrlValidator {
+    fun validateBaseUrl(rawUrl: String): Result<String> {
+        val trimmed = rawUrl.trim().trimEnd('/')
+        if (trimmed.isEmpty()) {
+            return Result.failure(IllegalArgumentException("URL de base requise."))
+        }
+        val uri = try {
+            URI(trimmed.replace("{account_id}", "account"))
+        } catch (_: Throwable) {
+            return Result.failure(IllegalArgumentException("Format d'URL invalide."))
+        }
+        val scheme = uri.scheme?.lowercase() ?: return Result.failure(
+            IllegalArgumentException("Schéma manquant (https:// requis).")
+        )
+        val host = uri.host?.lowercase() ?: return Result.failure(
+            IllegalArgumentException("Nom d'hôte manquant dans l'URL.")
+        )
+
+        if (scheme == "https") {
+            return Result.success(trimmed)
+        }
+        if (scheme == "http" && isLocalHostOrLan(host)) {
+            return Result.success(trimmed)
+        }
+        return Result.failure(
+            IllegalArgumentException("HTTPS obligatoire (HTTP autorisé uniquement en réseau local pour Ollama).")
+        )
+    }
+
+    fun validateWebUrl(rawUrl: String): Boolean {
+        val uri = try {
+            URI(rawUrl.trim())
+        } catch (_: Throwable) {
+            return false
+        }
+        return uri.scheme?.lowercase() == "https" && !uri.host.isNullOrBlank()
+    }
+
+    fun isLocalHostOrLan(host: String): Boolean {
+        val h = host.lowercase()
+        if (h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "10.0.2.2") return true
+        if (h.endsWith(".local") || h.endsWith(".lan")) return true
+        val ipv4 = h.split('.')
+        if (ipv4.size == 4 && ipv4.all { it.toIntOrNull() in 0..255 }) {
+            val a = ipv4[0].toInt()
+            val b = ipv4[1].toInt()
+            if (a == 10) return true
+            if (a == 192 && b == 168) return true
+            if (a == 172 && b in 16..31) return true
+        }
+        return false
+    }
+}

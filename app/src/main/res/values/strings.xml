@@ -45,4 +45,10 @@
     <string name="phase_coming_soon">Disponible dans une prochaine phase</string>
     <string name="menu_project_desc">Options du projet</string>
     <string name="phase_badge_rack">RACK · PHASE 1</string>
+    <string name="samples_tab_label">Samples</string>
+    <string name="samples_import">Importer audio</string>
+    <string name="samples_record_mic">Enregistrer micro</string>
+    <string name="samples_resample">Resampler</string>
+    <string name="samples_mic_permission_needed">Autorisation microphone requise pour enregistrer un sample.</string>
+    <string name="samples_search_hint">Rechercher nom ou tag…</string>
 </resources>

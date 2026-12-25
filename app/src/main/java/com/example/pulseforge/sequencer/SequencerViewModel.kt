@@ -4,12 +4,18 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
+import com.example.pulseforge.audio.MidiControllerManager
+import com.example.pulseforge.audio.MidiDeviceSummary
 import com.example.pulseforge.audio.PulseAudioEngine
+import com.example.pulseforge.commands.ClearAutomationLaneCommand
 import com.example.pulseforge.commands.ClearPatternCommand
 import com.example.pulseforge.commands.CommandManager
+import com.example.pulseforge.commands.DeleteAutomationLaneCommand
 import com.example.pulseforge.commands.PulseCommand
+import com.example.pulseforge.commands.RecordAutomationPointCommand
 import com.example.pulseforge.commands.RenameProjectCommand
 import com.example.pulseforge.commands.ReplaceProjectCommand
+import com.example.pulseforge.commands.ResetMixerChannelCommand
 import com.example.pulseforge.commands.SetChannelPanCommand
 import com.example.pulseforge.commands.SetChannelVolumeCommand
 import com.example.pulseforge.commands.SetMasterVolumeCommand
@@ -18,11 +24,18 @@ import com.example.pulseforge.commands.SetPatternStepCountCommand
 import com.example.pulseforge.commands.SetStepDetailsCommand
 import com.example.pulseforge.commands.SetSwingCommand
 import com.example.pulseforge.commands.SetTempoCommand
+import com.example.pulseforge.commands.ToggleAutomationLaneEnabledCommand
 import com.example.pulseforge.commands.ToggleChannelMuteCommand
 import com.example.pulseforge.commands.ToggleChannelSoloCommand
 import com.example.pulseforge.commands.ToggleStepCommand
+import com.example.pulseforge.commands.UpdateMasterFxCommand
+import com.example.pulseforge.commands.UpdateMixerChannelCommand
+import com.example.pulseforge.commands.UpsertAutomationLaneCommand
 import com.example.pulseforge.files.ProjectRepository
+import com.example.pulseforge.model.AutomationLane
 import com.example.pulseforge.model.ChannelData
+import com.example.pulseforge.model.MasterFxData
+import com.example.pulseforge.model.MixerChannelData
 import com.example.pulseforge.model.PulseForgeProject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,11 +74,36 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     private val _lastSavedEpochMs = MutableStateFlow(initialProject.updatedAtEpochMs)
     val lastSavedEpochMs: StateFlow<Long> = _lastSavedEpochMs.asStateFlow()
 
+    private val _recordingAutomation = MutableStateFlow(false)
+    val recordingAutomation: StateFlow<Boolean> = _recordingAutomation.asStateFlow()
+
+    val midiManager = MidiControllerManager(
+        context = application,
+        onNoteOn = { note, vel ->
+            val channels = project.value.channels
+            if (channels.isNotEmpty()) {
+                val ch = channels[(note % channels.size).coerceIn(0, channels.lastIndex)]
+                engine.triggerDrum(ch.drumType, vel, ch.volume, ch.pan)
+            }
+        },
+        onControlChange = { cc, norm ->
+            when (cc) {
+                7 -> setMasterVolume(norm * 1.1f, recordUndo = false)
+                1, 74 -> setLiveXy(enabled = true, x = norm, y = engine.liveFxState.xyY, mode = engine.liveFxState.xyMode)
+            }
+        }
+    )
+
+    val midiDevices: StateFlow<List<MidiDeviceSummary>> = midiManager.devices
+    val midiConnectedName: StateFlow<String?> = midiManager.connectedName
+    val midiLastEvent: StateFlow<String> = midiManager.lastEventText
+
     private var saveJob: Job? = null
     private var tapTimestamps = ArrayDeque<Long>()
 
     init {
         engine.startEngine()
+        midiManager.refreshDevices()
         viewModelScope.launch {
             while (isActive) {
                 _telemetry.value = engine.readTelemetry()
@@ -77,6 +115,7 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         super.onCleared()
         saveJob?.cancel()
+        midiManager.disconnect()
         val current = project.value
         repository.save(current)
         engine.stopEngine()
@@ -235,6 +274,89 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     fun resetToDefaultProject() {
         execute(ReplaceProjectCommand(PulseForgeProject.createDefault()))
     }
+
+    // --- Phase 4: Mixer, FX & Send Buses ---
+
+    fun updateMixerChannel(
+        channelId: String,
+        recordUndo: Boolean = false,
+        transform: (MixerChannelData) -> MixerChannelData
+    ) {
+        execute(UpdateMixerChannelCommand(channelId, transform), recordUndo)
+    }
+
+    fun resetMixerChannel(channelId: String) {
+        execute(ResetMixerChannelCommand(channelId), recordUndo = true)
+    }
+
+    fun updateMasterFx(
+        recordUndo: Boolean = false,
+        transform: (MasterFxData) -> MasterFxData
+    ) {
+        execute(UpdateMasterFxCommand(transform), recordUndo)
+    }
+
+    // --- Phase 4: Automations & Live Recording ---
+
+    fun setRecordingAutomation(armed: Boolean) {
+        _recordingAutomation.value = armed
+    }
+
+    fun toggleRecordingAutomation() {
+        _recordingAutomation.value = !_recordingAutomation.value
+    }
+
+    fun recordAutomationIfArmed(targetParam: String, normalizedValue: Float) {
+        if (!_recordingAutomation.value || !engine.isPlaying) return
+        val loopTicks = (project.value.activePattern.stepCount * PulseForgeProject.TICKS_PER_STEP).toLong().coerceAtLeast(24L)
+        val tick = (engine.currentTick.toLong() % loopTicks + loopTicks) % loopTicks
+        execute(
+            RecordAutomationPointCommand(
+                targetParam = targetParam,
+                tick = tick,
+                normalizedValue = normalizedValue
+            ),
+            recordUndo = false
+        )
+    }
+
+    fun upsertAutomationLane(lane: AutomationLane, recordUndo: Boolean = true) {
+        execute(UpsertAutomationLaneCommand(lane), recordUndo)
+    }
+
+    fun deleteAutomationLane(targetParam: String) {
+        execute(DeleteAutomationLaneCommand(targetParam), recordUndo = true)
+    }
+
+    fun clearAutomationLane(targetParam: String) {
+        execute(ClearAutomationLaneCommand(targetParam), recordUndo = true)
+    }
+
+    fun toggleAutomationLaneEnabled(targetParam: String, enabled: Boolean) {
+        execute(ToggleAutomationLaneEnabledCommand(targetParam, enabled), recordUndo = true)
+    }
+
+    // --- Phase 6: Live Performance FX & Hardware MIDI ---
+
+    fun setLiveStutter(active: Boolean, divisionBeats: Float = 0.25f) {
+        engine.liveFxState.stutterDivisionBeats = divisionBeats
+        engine.liveFxState.stutterActive = active
+    }
+
+    fun setLiveTapeStop(active: Boolean) {
+        engine.liveFxState.tapeStopActive = active
+    }
+
+    fun setLiveXy(enabled: Boolean, x: Float, y: Float, mode: Int) {
+        engine.liveFxState.xyMode = mode
+        engine.liveFxState.xyX = x.coerceIn(0f, 1f)
+        engine.liveFxState.xyY = y.coerceIn(0f, 0.88f)
+        engine.liveFxState.xyEnabled = enabled
+    }
+
+    fun refreshMidiDevices() = midiManager.refreshDevices()
+    fun connectMidiDevice(deviceId: Int) = midiManager.connect(deviceId)
+    fun disconnectMidiDevice() = midiManager.disconnect()
 
     fun encodeProjectJson(): String = repository.encodeToJson(project.value)
 }

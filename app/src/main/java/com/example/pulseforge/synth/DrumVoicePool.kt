@@ -278,13 +278,17 @@ class DrumVoicePool(
     /**
      * Renders [frameCount] stereo interleaved frames into [outBuffer],
      * starting at frame offset [startFrame]. Additive into cleared buffer.
+     *
+     * @param targetChannelFilter `-99` renders all voices (default), `-1` renders unassigned/metronome,
+     *                            `>= 0` renders only voices belonging to that channel index.
      */
     fun renderAdditive(
         outBuffer: FloatArray,
         startFrame: Int,
         frameCount: Int,
         channelMutedFlags: BooleanArray?,
-        channelCount: Int
+        channelCount: Int,
+        targetChannelFilter: Int = -99
     ) {
         val twoPi = FastDspMath.TWO_PI
         val invSr = invSampleRate
@@ -294,6 +298,13 @@ class DrumVoicePool(
         for (v in 0 until maxVoices) {
             if (!active[v]) continue
             val ch = channelIdx[v]
+            if (targetChannelFilter != -99) {
+                val match = if (targetChannelFilter == -1) (ch < 0 || ch >= channelCount) else (ch == targetChannelFilter)
+                if (!match) {
+                    activeCount++
+                    continue
+                }
+            }
             val muted = channelMutedFlags != null && ch in 0 until channelCount && channelMutedFlags[ch]
             val vGainL = if (muted) 0f else gainL[v]
             val vGainR = if (muted) 0f else gainR[v]
