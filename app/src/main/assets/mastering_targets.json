@@ -1,0 +1,226 @@
+[
+  {
+    "id": "spotify",
+    "name": "Spotify",
+    "integratedLufs": -14.0,
+    "lufsTolerance": 0.5,
+    "maxTruePeakDbTp": -1.0,
+    "hotTrackTruePeakDbTp": -2.0,
+    "status": "officiel",
+    "source": "Spotify for Artists (-14 LUFS, -1 dBTP ; -2 dBTP si master > -14 LUFS)",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "apple_music",
+    "name": "Apple Music (Sound Check)",
+    "integratedLufs": -16.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "mesuré",
+    "source": "Apple Sound Check (niveau de lecture mesuré)",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "youtube",
+    "name": "YouTube",
+    "integratedLufs": -14.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "mesuré",
+    "source": "YouTube loudness normalization",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "tidal",
+    "name": "Tidal",
+    "integratedLufs": -14.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "mesuré",
+    "source": "Tidal Track Normalization",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "amazon_music",
+    "name": "Amazon Music",
+    "integratedLufs": -14.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -2.0,
+    "status": "mesuré",
+    "source": "Amazon Music Loudness Normalization",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "deezer",
+    "name": "Deezer",
+    "integratedLufs": -15.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "mesuré",
+    "source": "Deezer Loudness Normalization",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "soundcloud_tiktok",
+    "name": "SoundCloud / TikTok",
+    "integratedLufs": -14.0,
+    "lufsTolerance": 1.5,
+    "maxTruePeakDbTp": -1.0,
+    "status": "repère, pas de norme",
+    "source": "Repère communautaire (pas de norme publiée)",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "apple_podcasts",
+    "name": "Apple Podcasts",
+    "integratedLufs": -16.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "officiel",
+    "source": "Apple Podcasts Audio Specs (-16 ±1 LUFS, -1 dBTP)",
+    "isStreamingPlaybackLevel": true
+  },
+  {
+    "id": "aes_td1008",
+    "name": "AES TD1008 (Streaming)",
+    "integratedLufs": -16.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "recommandation",
+    "source": "AES TD1008 : musique -16 (album pic -14), voix -18 LUFS",
+    "isStreamingPlaybackLevel": true,
+    "notes": "Musique -16 LUFS, titre le plus fort d'un album -14, voix -18 LUFS"
+  },
+  {
+    "id": "ebu_r128",
+    "name": "EBU R128 (Radio/TV)",
+    "integratedLufs": -23.0,
+    "lufsTolerance": 0.5,
+    "maxTruePeakDbTp": -1.0,
+    "status": "officiel",
+    "source": "EBU R128 (-23 ±0,5 LUFS, -1 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "ebu_r128_s1",
+    "name": "EBU R128 s1 (Pubs courtes)",
+    "integratedLufs": -23.0,
+    "lufsTolerance": 0.5,
+    "maxTruePeakDbTp": -1.0,
+    "maxShortTermLufs": -18.0,
+    "status": "officiel",
+    "source": "EBU R128 s1 (-23 LUFS, court terme max -18 LUFS)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "atsc_a85",
+    "name": "ATSC A/85 (USA)",
+    "integratedLufs": -24.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -2.0,
+    "status": "officiel",
+    "source": "ATSC A/85 (-24 ±2 LKFS, -2 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "arib_tr_b32",
+    "name": "ARIB TR-B32 (Japon)",
+    "integratedLufs": -24.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "officiel",
+    "source": "ARIB TR-B32 (-24 ±1 LKFS, -1 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "op_59",
+    "name": "OP-59 (Australie)",
+    "integratedLufs": -24.0,
+    "lufsTolerance": 1.0,
+    "maxTruePeakDbTp": -2.0,
+    "status": "officiel",
+    "source": "Free TV Australia OP-59 (-24 ±1 LKFS, -2 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "gyt_282",
+    "name": "GY/T 282 (Chine)",
+    "integratedLufs": -24.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -2.0,
+    "status": "officiel",
+    "source": "GY/T 282 (-24 ±2 LKFS, -2 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "portaria_354",
+    "name": "Portaria 354 (Brésil)",
+    "integratedLufs": -23.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -2.0,
+    "status": "officiel",
+    "source": "Portaria 354 (-23 LUFS, -2 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "netflix",
+    "name": "Netflix (Voix)",
+    "integratedLufs": -27.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -2.0,
+    "status": "officiel",
+    "source": "Netflix Mix Specs (-27 ±2 LKFS dialogue-gated, -2 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "sony_aswg_r001_living",
+    "name": "Jeux Sony ASWG-R001 (Salon)",
+    "integratedLufs": -24.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "recommandation",
+    "source": "Sony ASWG-R001 (-24 ±2 LKFS salon, -18 ±2 portable)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "sony_aswg_r001_portable",
+    "name": "Jeux Sony ASWG-R001 (Portable)",
+    "integratedLufs": -18.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "recommandation",
+    "source": "Sony ASWG-R001 (-18 ±2 LKFS portable, -1 dBTP)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "acx_audiobook",
+    "name": "ACX Livre Audio",
+    "integratedLufs": -20.5,
+    "lufsTolerance": 2.5,
+    "maxTruePeakDbTp": -3.0,
+    "status": "officiel",
+    "source": "ACX : RMS -23 à -18 dB, bruit ≤ -60 dB RMS, crête -3 dB",
+    "isStreamingPlaybackLevel": false,
+    "notes": "RMS -23 à -18 dB, crête max -3 dB, bruit ≤ -60 dB RMS"
+  },
+  {
+    "id": "cd_club",
+    "name": "CD / Club (repère)",
+    "integratedLufs": -9.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -0.5,
+    "status": "repère modifiable",
+    "source": "Repère commercial (aucune norme officielle)",
+    "isStreamingPlaybackLevel": false
+  },
+  {
+    "id": "vinyl",
+    "name": "Vinyle (repère)",
+    "integratedLufs": -12.0,
+    "lufsTolerance": 2.0,
+    "maxTruePeakDbTp": -1.0,
+    "status": "repère modifiable",
+    "source": "Graves en mono recommandés, limiteur léger",
+    "isStreamingPlaybackLevel": false
+  }
+]

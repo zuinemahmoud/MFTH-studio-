@@ -26,17 +26,23 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SurroundSound
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -95,7 +101,10 @@ private enum class MasteringSubTab(val label: String, val icon: ImageVector, val
     SPECTRUM("Spectre", Icons.Filled.GraphicEq, "mastering_sub_spectrum"),
     STEREO("Stéréo", Icons.Filled.SurroundSound, "mastering_sub_stereo"),
     DEFECTS("Défauts", Icons.Filled.Warning, "mastering_sub_defects"),
-    DIAGNOSTICS("Diagnostic", Icons.Filled.CheckCircle, "mastering_sub_diagnostics")
+    DIAGNOSTICS("Diagnostic", Icons.Filled.CheckCircle, "mastering_sub_diagnostics"),
+    PROCESS("Traitement", Icons.Filled.Tune, "mastering_sub_process"),
+    PLATFORMS("Plateformes", Icons.Filled.Public, "mastering_sub_platforms"),
+    EXPORT("Export", Icons.Filled.Download, "mastering_sub_export")
 }
 
 @Composable
@@ -108,7 +117,20 @@ fun MasteringScreen(
     val projectBars by masteringViewModel.projectBars.collectAsStateWithLifecycle()
     val target by masteringViewModel.target.collectAsStateWithLifecycle()
     val analysis by masteringViewModel.analysis.collectAsStateWithLifecycle()
+    val masteredAnalysis by masteringViewModel.masteredAnalysis.collectAsStateWithLifecycle()
     val progress by masteringViewModel.progress.collectAsStateWithLifecycle()
+    val chain by masteringViewModel.chain.collectAsStateWithLifecycle()
+    val styles by masteringViewModel.styles.collectAsStateWithLifecycle()
+    val canUndo by masteringViewModel.canUndo.collectAsStateWithLifecycle()
+    val canRedo by masteringViewModel.canRedo.collectAsStateWithLifecycle()
+    val versions by masteringViewModel.versions.collectAsStateWithLifecycle()
+    val platformRows by masteringViewModel.platformRows.collectAsStateWithLifecycle()
+    val maxLimiterGrDb by masteringViewModel.maxLimiterGrDb.collectAsStateWithLifecycle()
+    val isAbPlaying by masteringViewModel.isAbPlaying.collectAsStateWithLifecycle()
+    val listenMaster by masteringViewModel.listenMaster.collectAsStateWithLifecycle()
+    val highQualityMode by masteringViewModel.highQualityMode.collectAsStateWithLifecycle()
+    val codecPreview by masteringViewModel.codecPreview.collectAsStateWithLifecycle()
+    val statusMessage by masteringViewModel.statusMessage.collectAsStateWithLifecycle()
 
     var activeSubTab by remember { mutableStateOf(MasteringSubTab.SUMMARY) }
     var showStemMenu by remember { mutableStateOf(false) }
@@ -237,6 +259,36 @@ fun MasteringScreen(
                     Text("Analyser", fontWeight = FontWeight.Bold)
                 }
             }
+
+            if (analysis != null) {
+                PillChip(
+                    text = if (listenMaster) "B: Master" else "A: Source",
+                    selected = listenMaster,
+                    accent = if (listenMaster) ElectricCyan else CyberAmber,
+                    onClick = { masteringViewModel.toggleAbPlayback(preferMaster = !listenMaster) },
+                    tag = "mastering_ab_toggle"
+                )
+                IconButton(onClick = { masteringViewModel.toggleAbPlayback() }) {
+                    Icon(
+                        imageVector = if (isAbPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                        contentDescription = if (isAbPlaying) "Stop A/B" else "Écouter A/B",
+                        tint = if (isAbPlaying) NeonCoral else NeonMint
+                    )
+                }
+                PillChip(
+                    text = if (highQualityMode) "HQ" else "Aperçu",
+                    selected = highQualityMode,
+                    accent = NeonMint,
+                    onClick = { masteringViewModel.setHighQualityMode(!highQualityMode) },
+                    tag = "mastering_hq_toggle"
+                )
+                IconButton(enabled = canUndo, onClick = masteringViewModel::undo) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Annuler", tint = if (canUndo) TextPrimary else TextMuted)
+                }
+                IconButton(enabled = canRedo, onClick = masteringViewModel::redo) {
+                    Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Rétablir", tint = if (canRedo) TextPrimary else TextMuted)
+                }
+            }
         }
 
         // Progress or Error strip
@@ -280,8 +332,26 @@ fun MasteringScreen(
             }
         }
 
+        statusMessage?.let { msg ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ElectricCyan.copy(alpha = 0.12f))
+                    .border(1.dp, ElectricCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(msg, color = ElectricCyan, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = masteringViewModel::clearStatus) {
+                    Icon(Icons.Filled.Close, contentDescription = "Fermer", tint = ElectricCyan)
+                }
+            }
+        }
+
         // 5 Dedicated Sub-Tabs (user preference)
-        val alertCount = analysis?.diagnostics?.count {
+        val alertCount = (masteredAnalysis ?: analysis)?.diagnostics?.count {
             it.severity == DiagnosticSeverity.CRITICAL || it.severity == DiagnosticSeverity.WARNING
         } ?: 0
 
@@ -359,13 +429,41 @@ fun MasteringScreen(
                 label = "mastering_subtab"
             ) { tab ->
                 when (tab) {
-                    MasteringSubTab.SUMMARY -> SummaryTab(current, target)
-                    MasteringSubTab.SPECTRUM -> SpectrumTab(current)
-                    MasteringSubTab.STEREO -> StereoTab(current)
-                    MasteringSubTab.DEFECTS -> DefectsTab(current)
+                    MasteringSubTab.SUMMARY -> SummaryTab(masteredAnalysis ?: current, target)
+                    MasteringSubTab.SPECTRUM -> SpectrumTab(masteredAnalysis ?: current)
+                    MasteringSubTab.STEREO -> StereoTab(masteredAnalysis ?: current)
+                    MasteringSubTab.DEFECTS -> DefectsTab(masteredAnalysis ?: current)
                     MasteringSubTab.DIAGNOSTICS -> DiagnosticsTab(
-                        analysis = current,
+                        analysis = masteredAnalysis ?: current,
                         onSelectIssue = { selectedIssue = it }
+                    )
+                    MasteringSubTab.PROCESS -> MasteringStylesAndProcessTab(
+                        chain = chain,
+                        styles = styles,
+                        maxLimiterGrDb = maxLimiterGrDb,
+                        onApplyStyle = masteringViewModel::applyStyle,
+                        onSaveCustomStyle = masteringViewModel::saveCustomStyle,
+                        onDeleteCustomStyle = masteringViewModel::deleteCustomStyle,
+                        onUpdateChain = masteringViewModel::updateChain
+                    )
+                    MasteringSubTab.PLATFORMS -> MasteringPlatformsTab(
+                        rows = platformRows,
+                        selectedTarget = target,
+                        onSelectTarget = masteringViewModel::selectTarget,
+                        onListenAtGain = masteringViewModel::listenAtPlatformGain,
+                        onImportTargetsJson = masteringViewModel::importTargetsJson,
+                        onResetTargets = masteringViewModel::resetTargets
+                    )
+                    MasteringSubTab.EXPORT -> MasteringExportAndVersionsTab(
+                        beforeAnalysis = current,
+                        afterAnalysis = masteredAnalysis,
+                        versions = versions,
+                        codecPreview = codecPreview,
+                        onSaveVersion = { masteringViewModel.saveVersionSnapshot() },
+                        onRestoreVersion = masteringViewModel::restoreVersion,
+                        onRunCodecPreview = masteringViewModel::runCodecPreview,
+                        onExportSingle = masteringViewModel::exportSingleFormat,
+                        onExportBatch = masteringViewModel::exportBatchToAppStorage
                     )
                 }
             }
