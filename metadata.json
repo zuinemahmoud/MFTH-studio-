@@ -1,0 +1,6 @@
+{
+  "name": "PulseForge",
+  "description": "Station de production musicale (DAW) mobile basée sur des patterns, avec moteur audio DSP temps réel en Kotlin pur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

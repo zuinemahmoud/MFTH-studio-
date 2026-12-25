@@ -1,0 +1,101 @@
+package com.example.pulseforge
+
+import com.example.pulseforge.audio.AudioCommandQueue
+import com.example.pulseforge.audio.PulseAudioEngine
+import com.example.pulseforge.model.DrumType
+import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.synth.DrumVoicePool
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class AudioEngineDspTest {
+
+    @Test
+    fun `command queue preserves FIFO order across wrap around and handles overflow`() {
+        val queue = AudioCommandQueue(capacityPowerOfTwo = 8)
+        val slot = AudioCommandQueue.CommandSlot()
+
+        for (i in 0 until 8) {
+            assertTrue(queue.enqueue(AudioCommandQueue.CMD_TRIGGER_DRUM, a0 = i, fa0 = i * 0.1f))
+        }
+        assertFalse("Queue must refuse when full without blocking", queue.enqueue(AudioCommandQueue.CMD_PLAY))
+
+        for (i in 0 until 8) {
+            assertTrue(queue.pollInto(slot))
+            assertEquals(i, slot.arg0)
+            assertEquals(i * 0.1f, slot.fArg0, 0.0001f)
+        }
+        assertFalse(queue.pollInto(slot))
+
+        // Stress wrap-around
+        for (i in 0 until 512) {
+            assertTrue(queue.enqueue(AudioCommandQueue.CMD_SET_BPM, fa0 = 60f + i))
+            assertTrue(queue.pollInto(slot))
+            assertEquals(60f + i, slot.fArg0, 0.0001f)
+        }
+    }
+
+    @Test
+    fun `all synthesized modern hybrid drum voices render finite audible decaying output`() {
+        val sr = 48000f
+        val pool = DrumVoicePool(maxVoices = 64, sampleRate = sr)
+        val frames = 24000 // 0.5 seconds
+        val buf = FloatArray(frames * 2)
+
+        for (drum in DrumType.entries) {
+            pool.resetAll()
+            buf.fill(0f)
+            pool.trigger(drum.ordinal, vel = 0.9f, channelVolume = 0.9f, pan = 0f)
+            pool.renderAdditive(buf, 0, frames, null, 0)
+
+            var peak = 0f
+            for (sample in buf) {
+                assertTrue("${drum.name} produced non-finite sample", sample.isFinite())
+                val a = abs(sample)
+                if (a > peak) peak = a
+            }
+            assertTrue("${drum.name} should be audible (peak=$peak)", peak > 0.05f)
+
+            // End of 0.5s tail must decay well below peak
+            var tailPeak = 0f
+            for (i in (frames - 1024) * 2 until frames * 2) {
+                val a = abs(buf[i])
+                if (a > tailPeak) tailPeak = a
+            }
+            assertTrue("${drum.name} should decay (tail=$tailPeak, peak=$peak)", tailPeak < peak * 0.5f)
+        }
+    }
+
+    @Test
+    fun `voice pool steals gracefully when exceeding 64 simultaneous voices`() {
+        val pool = DrumVoicePool(maxVoices = 64, sampleRate = 48000f)
+        repeat(100) { idx ->
+            pool.trigger(DrumType.entries[idx % DrumType.entries.size].ordinal, vel = 0.85f, channelVolume = 0.8f, pan = 0f)
+        }
+        val buf = FloatArray(512 * 2)
+        pool.renderAdditive(buf, 0, 512, null, 0)
+        assertTrue(pool.lastActiveVoices <= 64)
+        for (s in buf) {
+            assertTrue("Stolen voices output must remain finite", s.isFinite())
+        }
+    }
+
+    @Test
+    fun `offline engine render produces bounded non-silent stereo beat`() {
+        val project = PulseForgeProject.createDefault()
+        val frames = 48000 * 2 // 2 seconds
+        val rendered = PulseAudioEngine.renderOffline(project, totalFrames = frames, sampleRate = 48000)
+
+        var maxAbs = 0f
+        for (sample in rendered) {
+            assertTrue(sample.isFinite())
+            val a = abs(sample)
+            if (a > maxAbs) maxAbs = a
+        }
+        assertTrue("Rendered beat must contain audio (peak=$maxAbs)", maxAbs > 0.1f)
+        assertTrue("Master limiter must keep output <= 1.0 (peak=$maxAbs)", maxAbs <= 1.0f)
+    }
+}
