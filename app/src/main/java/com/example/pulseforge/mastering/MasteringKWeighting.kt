@@ -101,7 +101,7 @@ class TruePeakDetector {
         val center = (totalTaps - 1) / 2.0
         val beta = 6.5
         val i0Beta = besselI0(beta)
-        val cutoff = 0.90 / phases // ~0.45 * Nyquist of base rate
+        val cutoff = 0.45 / phases // 0.90 * base Nyquist (base Nyquist = 0.5 / phases)
 
         val proto = DoubleArray(totalTaps)
         for (i in 0 until totalTaps) {

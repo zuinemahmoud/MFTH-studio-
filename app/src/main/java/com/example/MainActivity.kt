@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.pulseforge.ai.AiAndProvidersViewModel
 import com.example.pulseforge.files.SamplesViewModel
+import com.example.pulseforge.mastering.MasteringViewModel
 import com.example.pulseforge.sequencer.SequencerViewModel
 import com.example.pulseforge.ui.PulseForgeScreen
 import com.example.ui.theme.PulseForgeTheme
@@ -20,6 +21,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: SequencerViewModel by viewModels()
     private val aiViewModel: AiAndProvidersViewModel by viewModels()
     private val samplesViewModel: SamplesViewModel by viewModels()
+    private val masteringViewModel: MasteringViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,7 +48,8 @@ class MainActivity : ComponentActivity() {
                 PulseForgeScreen(
                     viewModel = viewModel,
                     aiViewModel = aiViewModel,
-                    samplesViewModel = samplesViewModel
+                    samplesViewModel = samplesViewModel,
+                    masteringViewModel = masteringViewModel
                 )
             }
         }

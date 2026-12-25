@@ -694,5 +694,52 @@ class PulseAudioEngine(
             }
             return out
         }
+
+        /**
+         * Block-by-block streaming offline renderer reusing the exact same DSP path
+         * (mixer, FX & automations) without allocating the full song in memory.
+         */
+        fun renderOfflineStreaming(
+            project: PulseForgeProject,
+            totalFrames: Int,
+            sampleRate: Int = 48000,
+            blockSize: Int = 2048,
+            isCancelled: () -> Boolean = { false },
+            onBlock: (interleavedStereo: FloatArray, frameCount: Int, framesDone: Int, totalFrames: Int) -> Unit
+        ) {
+            val safeBlock = blockSize.coerceIn(64, 4096)
+            val block = FloatArray(safeBlock * 2)
+            val snapshot = PatternSnapshot.fromProject(project)
+            val clock = SampleClock(
+                sampleRate = sampleRate.toDouble(),
+                bpm = project.bpm.toDouble(),
+                swing = project.swing,
+                stepCount = snapshot.stepCount
+            )
+            val voices = DrumVoicePool(maxVoices = 64, sampleRate = sampleRate.toFloat())
+            val limiter = MasterLimiter(sampleRate = sampleRate.toFloat())
+            val mixerRuntime = MixerRuntime(sampleRate = sampleRate.toFloat(), maxBlockFrames = safeBlock)
+
+            var framesDone = 0
+            var seed = 0x51F7D29B
+            while (framesDone < totalFrames && !isCancelled()) {
+                val n = minOf(safeBlock, totalFrames - framesDone)
+                seed = renderBlock(
+                    outStereo = block,
+                    frameCount = n,
+                    snapshot = snapshot,
+                    clock = clock,
+                    voices = voices,
+                    limiter = limiter,
+                    playing = true,
+                    metronomeEnabled = project.metronomeEnabled,
+                    masterVolume = project.masterVolume,
+                    probSeedIn = seed,
+                    mixerRuntime = mixerRuntime
+                )
+                onBlock(block, n, framesDone + n, totalFrames)
+                framesDone += n
+            }
+        }
     }
 }

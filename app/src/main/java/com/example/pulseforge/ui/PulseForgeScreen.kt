@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MusicNote
@@ -58,6 +59,7 @@ import com.example.pulseforge.commands.AddNotesBatchCommand
 import com.example.pulseforge.commands.CompositeCommand
 import com.example.pulseforge.commands.SetChannelMutedExplicitCommand
 import com.example.pulseforge.files.SamplesViewModel
+import com.example.pulseforge.mastering.MasteringViewModel
 import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.NoteEvent
 import com.example.pulseforge.model.PulseForgeProject
@@ -71,6 +73,7 @@ import com.example.pulseforge.ui.automation.AutomationScreen
 import com.example.pulseforge.ui.export.ExportDialog
 import com.example.pulseforge.ui.export.MidiControllerDialog
 import com.example.pulseforge.ui.live.LiveScreen
+import com.example.pulseforge.ui.mastering.MasteringScreen
 import com.example.pulseforge.ui.mixer.MixerScreen
 import com.example.pulseforge.ui.samples.SamplesScreen
 import com.example.pulseforge.ui.score.ScoreScreen
@@ -89,6 +92,7 @@ private enum class PulseTab(val label: String, val icon: ImageVector, val tag: S
     AUTO("Auto", Icons.Filled.Timeline, "tab_auto"),
     LIVE("Live", Icons.Filled.Bolt, "tab_live"),
     SCORE("Partition", Icons.Filled.MusicNote, "tab_score"),
+    MASTERING("Mastering", Icons.Filled.GraphicEq, "tab_mastering"),
     AI("IA", Icons.Filled.AutoAwesome, "tab_ai"),
     PROVIDERS("Fournisseurs", Icons.Filled.Hub, "tab_providers")
 }
@@ -104,6 +108,7 @@ fun PulseForgeScreen(
     viewModel: SequencerViewModel,
     aiViewModel: AiAndProvidersViewModel,
     samplesViewModel: SamplesViewModel,
+    masteringViewModel: MasteringViewModel,
     modifier: Modifier = Modifier
 ) {
     val project by viewModel.project.collectAsStateWithLifecycle()
@@ -429,6 +434,14 @@ fun PulseForgeScreen(
                             )
                         },
                         onOpenExport = { showExportDialog = true },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                PulseTab.MASTERING -> {
+                    MasteringScreen(
+                        masteringViewModel = masteringViewModel,
+                        project = project,
                         modifier = Modifier.weight(1f)
                     )
                 }
