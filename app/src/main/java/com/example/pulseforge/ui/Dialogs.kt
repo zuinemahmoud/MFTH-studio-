@@ -581,6 +581,7 @@ private fun DiagRow(label: String, value: String, valueColor: Color) {
 fun ProjectDialog(
     currentName: String,
     jsonPreview: String,
+    statsSummary: String = "",
     onDismiss: () -> Unit,
     onRename: (String) -> Unit,
     onResetDefault: () -> Unit,
@@ -607,6 +608,26 @@ fun ProjectDialog(
                     text = stringResource(R.string.project_dialog_title),
                     style = MaterialTheme.typography.titleMedium.copy(color = TextPrimary)
                 )
+
+                if (statsSummary.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(RackSurface)
+                            .border(1.dp, RackBorder, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = statsSummary,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = ElectricCyan,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                }
 
                 OutlinedTextField(
                     value = editedName,

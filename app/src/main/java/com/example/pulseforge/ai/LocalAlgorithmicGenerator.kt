@@ -133,6 +133,138 @@ object LocalAlgorithmicGenerator {
                 ohat = listOf(14),
                 rim = listOf(9)
             )
+            low.contains("gnawa") || low.contains("chaâbi") || low.contains("chaabi") -> styleBeat(
+                label = "Secours local : Groove Gnawa / Chaâbi (116 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 116f,
+                swing = 0.20f,
+                kick = listOf(0, 3, 6, 9, 12, 14),
+                snare = listOf(4, 10, 13),
+                clap = listOf(0, 3, 6, 9, 12, 15),
+                chat = listOf(1, 2, 4, 5, 7, 8, 10, 11, 13, 14),
+                ohat = listOf(6, 12),
+                rim = listOf(2, 8, 11, 14),
+                bassNotes = listOf(
+                    NoteEvent(36, 0, 36, 112),
+                    NoteEvent(39, 72, 24, 102),
+                    NoteEvent(41, 144, 36, 108),
+                    NoteEvent(36, 216, 48, 114),
+                    NoteEvent(43, 312, 24, 98)
+                )
+            )
+            low.contains("reggaeton") || low.contains("dembow") -> styleBeat(
+                label = "Secours local : Dembow Reggaeton (96 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 96f,
+                swing = 0.08f,
+                kick = listOf(0, 4, 8, 12),
+                snare = listOf(3, 6, 11, 14),
+                clap = listOf(3, 11),
+                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
+                ohat = listOf(6, 14),
+                rim = listOf(3, 11),
+                bassNotes = listOf(
+                    NoteEvent(36, 0, 48, 112),
+                    NoteEvent(39, 96, 48, 104),
+                    NoteEvent(34, 192, 48, 110),
+                    NoteEvent(36, 288, 48, 106)
+                )
+            )
+            low.contains("techno") -> styleBeat(
+                label = "Secours local : Techno Sombre 4/4 (132 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 132f,
+                swing = 0.02f,
+                kick = listOf(0, 4, 8, 12),
+                snare = listOf(4, 12),
+                clap = listOf(4, 12),
+                chat = listOf(2, 6, 10, 14, 15),
+                ohat = listOf(2, 6, 10, 14),
+                rim = listOf(7, 11, 15),
+                bassNotes = listOf(
+                    NoteEvent(33, 24, 24, 108),
+                    NoteEvent(33, 120, 24, 108),
+                    NoteEvent(33, 216, 24, 108),
+                    NoteEvent(36, 312, 24, 112)
+                )
+            )
+            low.contains("boom bap") || low.contains("boombap") || low.contains("old-school") || low.contains("old school") -> styleBeat(
+                label = "Secours local : Boom Bap Old-School (90 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 90f,
+                swing = 0.30f,
+                kick = listOf(0, 7, 10, 15),
+                snare = listOf(4, 12),
+                clap = listOf(12),
+                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
+                ohat = listOf(10, 14),
+                rim = listOf(3, 9)
+            )
+            low.contains("synthwave") || low.contains("80s") || low.contains("rétro") || low.contains("retro") -> styleBeat(
+                label = "Secours local : Synthwave 80s (118 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 118f,
+                swing = 0.04f,
+                kick = listOf(0, 4, 8, 12),
+                snare = listOf(4, 12),
+                clap = listOf(4, 12),
+                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
+                ohat = listOf(2, 6, 10, 14),
+                rim = listOf(14),
+                bassNotes = List(16) { i ->
+                    val note = when {
+                        i < 8 -> 33
+                        i < 12 -> 36
+                        else -> 38
+                    }
+                    NoteEvent(note, i * 24L, 18L, if (i % 4 == 0) 110 else 86)
+                }
+            )
+            low.contains("roll") || low.contains("roulement") -> {
+                val chatSteps = List(stepsCount) { i ->
+                    val isRoll = (i % 16) in listOf(6, 7, 11, 13, 14, 15)
+                    val active = isRoll || i % 2 == 0
+                    val vel = when {
+                        (i % 16) in listOf(14, 15) -> 0.52f + ((i % 16) - 13) * 0.14f
+                        isRoll -> 0.72f
+                        i % 4 == 0 -> 0.80f
+                        else -> 0.58f
+                    }
+                    StepData(active = active, velocity = vel.coerceIn(0.25f, 1f), probability = if (isRoll) 0.9f else 1f)
+                }
+                val rimSteps = List(stepsCount) { i ->
+                    val ghost = (i % 16) in listOf(5, 9, 15)
+                    StepData(active = ghost, velocity = if (ghost) 0.42f else 0.7f, probability = if (ghost) 0.75f else 1f)
+                }
+                ParsedAiProposal(
+                    resume = "Secours local : Roulements rapides de charlestons",
+                    commands = listOf(
+                        SetChannelStepsCommand(pid, "chat", chatSteps),
+                        SetChannelStepsCommand(pid, "rim", rimSteps)
+                    ),
+                    actionSummaries = listOf("Rolls hats ajoutés (pas 6-7, 11, 13-15)", "Ghost notes rimshot subtiles"),
+                    sourceLabel = "Secours algorithmique local",
+                    usedLocalFallback = true
+                )
+            }
+            low.contains("épuré") || low.contains("epure") || low.contains("minimal") -> styleBeat(
+                label = "Secours local : Groove Minimal Épuré",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = project.bpm,
+                swing = 0.08f,
+                kick = listOf(0, 8),
+                snare = listOf(4, 12),
+                clap = emptyList(),
+                chat = listOf(2, 6, 10, 14),
+                ohat = listOf(14),
+                rim = listOf(7)
+            )
             low.contains("fill") -> ParsedAiProposal(
                 resume = "Secours local : Fill batterie fin de mesure",
                 commands = listOf(AddDrumFillCommand(pid)),

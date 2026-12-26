@@ -28,7 +28,9 @@ enum class StudioThemePreset(
     ACID_MATRIX("acid", "Acid Matrix", "Vert acide & lime laser"),
     TITANIUM_PRO("titanium", "Titanium", "Bleu acier & cuivre studio"),
     OBSIDIAN_RED("obsidian", "Obsidian Rouge", "Carbone profond, rouge studio & or"),
-    ARCTIC_ICE("arctic", "Arctique", "Glacier haute clarté & menthe polaire");
+    ARCTIC_ICE("arctic", "Arctique", "Glacier haute clarté & menthe polaire"),
+    ROYAL_GOLD("royal_gold", "Or Impérial", "Noir velours, or champagne & émeraude"),
+    DEEP_VIOLET("deep_violet", "Nuit Violette", "Indigo profond, lavande & cyan glacial");
 
     companion object {
         fun fromId(id: String?): StudioThemePreset =
@@ -184,6 +186,48 @@ private val ArcticIcePalette = StudioPalette(
     stepOdd = Color(0xFF112031)
 )
 
+private val RoyalGoldPalette = StudioPalette(
+    preset = StudioThemePreset.ROYAL_GOLD,
+    background = Color(0xFF090806),
+    console = Color(0xFF13110C),
+    surface = Color(0xFF1C1810),
+    surfaceElevated = Color(0xFF282216),
+    border = Color(0xFF473B22),
+    borderSubtle = Color(0xFF2E2718),
+    primary = Color(0xFFFFD166),
+    primaryDim = Color(0xFF6B531A),
+    secondary = Color(0xFF2DD4BF),
+    secondaryDim = Color(0xFF10544B),
+    positive = Color(0xFF4ADE80),
+    danger = Color(0xFFFB7185),
+    textPrimary = Color(0xFFFFFAEB),
+    textSecondary = Color(0xFFD6C7A3),
+    textMuted = Color(0xFF8C7E5F),
+    stepEven = Color(0xFF231E14),
+    stepOdd = Color(0xFF17140D)
+)
+
+private val DeepVioletPalette = StudioPalette(
+    preset = StudioThemePreset.DEEP_VIOLET,
+    background = Color(0xFF080712),
+    console = Color(0xFF100E24),
+    surface = Color(0xFF181533),
+    surfaceElevated = Color(0xFF231F4A),
+    border = Color(0xFF393275),
+    borderSubtle = Color(0xFF25204D),
+    primary = Color(0xFFA78BFA),
+    primaryDim = Color(0xFF3B2E73),
+    secondary = Color(0xFF38BDF8),
+    secondaryDim = Color(0xFF124661),
+    positive = Color(0xFF34D399),
+    danger = Color(0xFFF472B6),
+    textPrimary = Color(0xFFF5F3FF),
+    textSecondary = Color(0xFFB8B0E6),
+    textMuted = Color(0xFF746B9E),
+    stepEven = Color(0xFF1E1A40),
+    stepOdd = Color(0xFF14122B)
+)
+
 fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
     StudioThemePreset.CYBER_AMBER -> CyberPalette
     StudioThemePreset.SYNTHWAVE -> SynthwavePalette
@@ -191,6 +235,8 @@ fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
     StudioThemePreset.TITANIUM_PRO -> TitaniumPalette
     StudioThemePreset.OBSIDIAN_RED -> ObsidianRedPalette
     StudioThemePreset.ARCTIC_ICE -> ArcticIcePalette
+    StudioThemePreset.ROYAL_GOLD -> RoyalGoldPalette
+    StudioThemePreset.DEEP_VIOLET -> DeepVioletPalette
 }
 
 internal val ActiveStudioPalette = mutableStateOf(CyberPalette)

@@ -363,6 +363,7 @@ fun PulseForgeScreen(
                         onAuditionChannel = { viewModel.auditionChannel(it) },
                         onMasterVolumeChange = { viewModel.setMasterVolume(it) },
                         onOpenContextualActions = { showContextualActions = true },
+                        onApplyMixerPreset = viewModel::applyMixerPreset,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -626,9 +627,13 @@ fun PulseForgeScreen(
     }
 
     if (showProjectDialog) {
+        val activeSteps = project.activePattern.channelSteps.values.sumOf { steps -> steps.count { it.active } }
+        val totalNotes = project.activePattern.channelNotes.values.sumOf { it.size }
+        val statsText = "${project.channels.size} canaux · $activeSteps pas actifs · $totalNotes notes · ${project.automations.size} auto · ${project.bpm.toInt()} BPM"
         ProjectDialog(
             currentName = project.name,
             jsonPreview = viewModel.encodeProjectJson(),
+            statsSummary = statsText,
             onDismiss = { showProjectDialog = false },
             onRename = viewModel::renameProject,
             onResetDefault = viewModel::resetToDefaultProject,

@@ -74,9 +74,9 @@ class StudioPresetsAndStressTest {
     }
 
     @Test
-    fun allSixStudioThemesRoundTripById() {
+    fun allEightStudioThemesRoundTripById() {
         val entries = com.example.ui.theme.StudioThemePreset.entries
-        assertEquals("Expected 6 studio themes", 6, entries.size)
+        assertEquals("Expected 8 studio themes", 8, entries.size)
         entries.forEach { theme ->
             val parsed = com.example.ui.theme.StudioThemePreset.fromId(theme.id)
             assertEquals(theme, parsed)
@@ -86,21 +86,26 @@ class StudioPresetsAndStressTest {
     }
 
     @Test
-    fun localGeneratorHandlesAllExtendedStylesWithoutError() {
+    fun localGeneratorHandlesAllExtendedStylesWithoutFallback() {
         val project = PulseForgeProject.createDefault()
-        val prompts = listOf(
-            "gnawa chaabi groove",
-            "reggaeton dembow",
-            "techno sombre 4/4",
-            "boom bap old school",
-            "synthwave retro 80s",
-            "drill sombre contretemps",
-            "lo-fi detendu swing"
+        val cases = listOf(
+            "gnawa chaabi groove" to "Gnawa",
+            "reggaeton dembow" to "Reggaeton",
+            "techno sombre 4/4" to "Techno",
+            "boom bap old school" to "Boom Bap",
+            "synthwave retro 80s" to "Synthwave",
+            "drill sombre contretemps" to "Drill",
+            "lo-fi detendu swing" to "Lo-Fi",
+            "roulements rapides de charlestons" to "Roulements",
+            "groove minimal épuré" to "Minimal"
         )
-        prompts.forEach { prompt ->
+        cases.forEach { (prompt, expectedKeyword) ->
             val proposal = LocalAlgorithmicGenerator.generateFromPrompt(prompt, project)
             assertTrue("Proposal for '$prompt' must have commands", proposal.commands.isNotEmpty())
-            assertTrue("Proposal for '$prompt' must have resume", proposal.resume.isNotBlank())
+            assertTrue(
+                "Proposal for '$prompt' should match '$expectedKeyword', got '${proposal.resume}'",
+                proposal.resume.contains(expectedKeyword, ignoreCase = true)
+            )
         }
     }
 }

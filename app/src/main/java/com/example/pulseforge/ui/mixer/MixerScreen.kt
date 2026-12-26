@@ -65,6 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.audio.AutomationEvaluator
+import com.example.pulseforge.audio.MixerConsolePreset
 import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.MasterFxData
 import com.example.pulseforge.model.MixerChannelData
@@ -103,6 +104,7 @@ fun MixerScreen(
     onAuditionChannel: (ChannelData) -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
     onOpenContextualActions: () -> Unit = {},
+    onApplyMixerPreset: (MixerConsolePreset) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val anySolo = project.channels.any { it.solo }
@@ -226,6 +228,48 @@ fun MixerScreen(
                         fontWeight = FontWeight.Bold
                     )
                 )
+            }
+        }
+
+        // 1-tap Mixer console preset bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(VoidBlack.copy(alpha = 0.5f))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Presets :",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    color = CyberAmber,
+                    fontWeight = FontWeight.Bold
+                )
+            )
+            MixerConsolePreset.entries.forEach { preset ->
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(RackSurface)
+                        .border(1.dp, ElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                        .clickable { onApplyMixerPreset(preset) }
+                        .padding(horizontal = 10.dp)
+                        .testTag("mixer_preset_${preset.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = preset.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
             }
         }
 

@@ -485,7 +485,7 @@ fun QuickHelpDialog(
         "Actions rapides contextuelles" to "Utilisez le bouton « Actions » à droite des onglets pour afficher des raccourcis dédiés à l'onglet actif (Rack, Mixeur, Auto, Partition, IA…).",
         "Rack & Piano Roll en Canvas" to "Grille et tête de lecture dessinées en Canvas pour une fluidité optimale, avec bascule instantanée Piano Roll ↔ Portée.",
         "Mixeur & Automations rapides" to "6 presets Mixeur en 1 tap (Punchy, Chaleureux, Stéréo Large, Club & Sub, Clarté, Neutre) et 5 courbes d'automation génératives.",
-        "6 Thèmes studio en direct" to "Touchez l’éclair ⚡ en haut pour passer entre Cyber Ambre, Synthwave, Acid Matrix, Titanium, Obsidian Rouge et Arctique.",
+        "8 Thèmes studio en direct" to "Touchez l’éclair ⚡ en haut pour basculer entre Cyber Ambre, Synthwave, Acid Matrix, Titanium, Obsidian Rouge, Arctique, Or Impérial et Nuit Violette.",
         "Assistant IA & Recettes chaînées" to "Filtrez les idées par mot-clé ou lancez une recette chaînée (groove + basse + mix + filtre) annulable en 1 seul Undo.",
         "Diagnostic & Test 5 min" to "Touchez le vumètre pour tester le sinus 440 Hz, choisir Stable / Faible latence et lancer le test de charge de 5 minutes."
     )
