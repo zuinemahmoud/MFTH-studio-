@@ -45,7 +45,7 @@ data class SampleItem(
 
     companion object {
         val ALL_PRESET_TAGS = listOf(
-            "Kick", "Snare", "Clap", "Hat", "808", "Perc", "FX", "Micro", "Import", "Bounce"
+            "Kick", "Snare", "Clap", "Hat", "808", "Perc", "FX", "Lead", "Chords", "Micro", "Import", "Bounce"
         )
     }
 }

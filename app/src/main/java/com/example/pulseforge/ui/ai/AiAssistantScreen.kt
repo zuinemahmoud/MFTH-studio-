@@ -22,12 +22,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -52,9 +57,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -64,19 +69,20 @@ import com.example.pulseforge.ai.ParsedAiProposal
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.ai.QuickActionKind
 import com.example.pulseforge.ai.QuickActionsRegistry
-import com.example.ui.theme.ConsoleSlate
-import com.example.ui.theme.CyberAmber
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.NeonCoral
-import com.example.ui.theme.NeonMint
-import com.example.ui.theme.RackBorder
-import com.example.ui.theme.RackSurface
-import com.example.ui.theme.RackSurfaceElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.LocalStudioPalette
+
+private enum class AiIdeaCategory(val label: String) {
+    ALL("Tous"),
+    STYLES("Styles"),
+    MIX_FX("Mix & FX")
+}
+
+private val STYLE_ACTION_IDS = setOf(
+    "ai_trap", "ai_drill", "ai_house", "ai_afro", "ai_amapiano",
+    "ai_rai", "ai_gnawa", "ai_reggaeton", "ai_techno", "ai_boombap",
+    "ai_synthwave", "ai_lofi"
+)
 
 @Composable
 fun QuickActionsStrip(
@@ -85,6 +91,7 @@ fun QuickActionsStrip(
     onOpenCustomize: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     val actions = remember(pinnedIds) {
         QuickActionsRegistry.allActions.filter { it.id in pinnedIds }
     }
@@ -93,8 +100,8 @@ fun QuickActionsStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(VoidBlack.copy(alpha = 0.72f))
-            .border(width = 0.5.dp, color = RackBorder)
+            .background(palette.background.copy(alpha = 0.72f))
+            .border(width = 0.5.dp, color = palette.border)
             .horizontalScroll(scroll)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -109,14 +116,14 @@ fun QuickActionsStrip(
             Icon(
                 imageVector = Icons.Filled.Tune,
                 contentDescription = "Personnaliser Quick Actions",
-                tint = TextSecondary,
+                tint = palette.textSecondary,
                 modifier = Modifier.size(18.dp)
             )
         }
 
         actions.forEach { action ->
             val isAi = action.kind == QuickActionKind.AI
-            val accent = if (isAi) ElectricCyan else CyberAmber
+            val accent = if (isAi) palette.primary else palette.secondary
             Row(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
@@ -140,7 +147,7 @@ fun QuickActionsStrip(
                 Text(
                     text = action.label,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextPrimary,
+                        color = palette.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -166,9 +173,32 @@ fun AiAssistantScreen(
     onToggleMeters: (Boolean) -> Unit,
     onOpenProviders: () -> Unit,
     onTriggerQuickAction: (QuickActionDef) -> Unit,
+    canRegenerate: Boolean = false,
+    onRegenerateLast: () -> Unit = {},
+    onClearChat: () -> Unit = {},
+    onOpenHelp: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     var inputText by remember { mutableStateOf("") }
+    var activeQaCategory by remember { mutableStateOf(AiIdeaCategory.ALL) }
+
+    val filteredAiActions = remember(activeQaCategory) {
+        val aiOnly = QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }
+        when (activeQaCategory) {
+            AiIdeaCategory.ALL -> aiOnly
+            AiIdeaCategory.STYLES -> aiOnly.filter { it.id in STYLE_ACTION_IDS }
+            AiIdeaCategory.MIX_FX -> aiOnly.filter { it.id !in STYLE_ACTION_IDS }
+        }
+    }
+
+    val submitPrompt: () -> Unit = {
+        if (!isBusy && inputText.isNotBlank()) {
+            val toSend = inputText
+            inputText = ""
+            onSendPrompt(toSend)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -176,17 +206,17 @@ fun AiAssistantScreen(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Top AI settings bar (budget, telemetry opt-in, active providers link)
+        // Top AI settings bar (providers, budget, telemetry opt-in, quick utilities)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(10.dp))
-                .background(RackSurface)
-                .border(1.dp, RackBorder, RoundedCornerShape(10.dp))
+                .background(palette.surface)
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -194,10 +224,14 @@ fun AiAssistantScreen(
                     .height(48.dp)
                     .padding(vertical = 6.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (enabledProvidersCount > 0) NeonMint.copy(alpha = 0.14f) else CyberAmber.copy(alpha = 0.14f))
+                    .background(
+                        if (enabledProvidersCount > 0) palette.positive.copy(alpha = 0.14f)
+                        else palette.secondary.copy(alpha = 0.14f)
+                    )
                     .border(
                         1.dp,
-                        if (enabledProvidersCount > 0) NeonMint.copy(alpha = 0.5f) else CyberAmber.copy(alpha = 0.5f),
+                        if (enabledProvidersCount > 0) palette.positive.copy(alpha = 0.5f)
+                        else palette.secondary.copy(alpha = 0.5f),
                         RoundedCornerShape(8.dp)
                     )
                     .clickable(onClick = onOpenProviders)
@@ -210,7 +244,7 @@ fun AiAssistantScreen(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (enabledProvidersCount > 0) NeonMint else CyberAmber)
+                        .background(if (enabledProvidersCount > 0) palette.positive else palette.secondary)
                 )
                 Text(
                     text = if (enabledProvidersCount > 0) {
@@ -219,7 +253,7 @@ fun AiAssistantScreen(
                         "0 fournisseur · Secours local actif"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextPrimary,
+                        color = palette.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -233,8 +267,8 @@ fun AiAssistantScreen(
                         .height(48.dp)
                         .padding(vertical = 7.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) ElectricCyan else VoidBlack.copy(alpha = 0.5f))
-                        .border(1.dp, if (selected) ElectricCyan else RackBorder, RoundedCornerShape(8.dp))
+                        .background(if (selected) palette.primary else palette.background.copy(alpha = 0.5f))
+                        .border(1.dp, if (selected) palette.primary else palette.border, RoundedCornerShape(8.dp))
                         .clickable { onSelectBudget(b) }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center
@@ -242,7 +276,7 @@ fun AiAssistantScreen(
                     Text(
                         text = b.label,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (selected) VoidBlack else TextSecondary,
+                            color = if (selected) palette.background else palette.textSecondary,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -255,15 +289,59 @@ fun AiAssistantScreen(
             ) {
                 Text(
                     text = "Crête/RMS JSON",
-                    style = MaterialTheme.typography.labelSmall.copy(color = TextSecondary)
+                    style = MaterialTheme.typography.labelSmall.copy(color = palette.textSecondary)
                 )
                 Switch(
                     checked = includeMeters,
                     onCheckedChange = onToggleMeters,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = VoidBlack,
-                        checkedTrackColor = ElectricCyan
+                        checkedThumbColor = palette.background,
+                        checkedTrackColor = palette.primary
                     )
+                )
+            }
+
+            IconButton(
+                onClick = onRegenerateLast,
+                enabled = canRegenerate && !isBusy,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("ai_regenerate_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "Régénérer la dernière demande",
+                    tint = if (canRegenerate && !isBusy) palette.primary else palette.textMuted.copy(alpha = 0.45f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onClearChat,
+                enabled = messages.isNotEmpty() && !isBusy,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("ai_clear_chat_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.DeleteSweep,
+                    contentDescription = "Effacer la conversation",
+                    tint = if (messages.isNotEmpty() && !isBusy) palette.danger else palette.textMuted.copy(alpha = 0.45f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onOpenHelp,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("ai_help_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+                    contentDescription = "Aide IA",
+                    tint = palette.secondary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -281,8 +359,8 @@ fun AiAssistantScreen(
                     .weight(1.3f)
                     .fillMaxSize()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(ConsoleSlate.copy(alpha = 0.85f))
-                    .border(1.dp, RackBorder, RoundedCornerShape(12.dp))
+                    .background(palette.console.copy(alpha = 0.85f))
+                    .border(1.dp, palette.border, RoundedCornerShape(12.dp))
                     .padding(8.dp)
             ) {
                 LazyColumn(
@@ -301,8 +379,8 @@ fun AiAssistantScreen(
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(ElectricCyan.copy(alpha = 0.1f))
-                            .border(1.dp, ElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                            .background(palette.primary.copy(alpha = 0.1f))
+                            .border(1.dp, palette.primary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -315,11 +393,11 @@ fun AiAssistantScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
                                 strokeWidth = 2.dp,
-                                color = ElectricCyan
+                                color = palette.primary
                             )
                             Text(
                                 text = progressText.ifEmpty { "Appel IA en cours…" },
-                                style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan),
+                                style = MaterialTheme.typography.labelSmall.copy(color = palette.primary),
                                 maxLines = 2
                             )
                         }
@@ -329,24 +407,24 @@ fun AiAssistantScreen(
                                 .height(48.dp)
                                 .testTag("ai_cancel_button")
                         ) {
-                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCoral)
+                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.danger)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Annuler", color = NeonCoral)
+                            Text("Annuler", color = palette.danger)
                         }
                     }
                 }
             }
 
-            // Right: Proposal preview OR AI Quick Prompts
+            // Right: Proposal preview OR AI Quick Prompts with category filter chips
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(RackSurface)
+                    .background(palette.surface)
                     .border(
                         1.dp,
-                        if (pendingProposal != null) CyberAmber.copy(alpha = 0.7f) else RackBorder,
+                        if (pendingProposal != null) palette.secondary.copy(alpha = 0.7f) else palette.border,
                         RoundedCornerShape(12.dp)
                     )
                     .padding(10.dp),
@@ -356,18 +434,18 @@ fun AiAssistantScreen(
                     Text(
                         text = "APERÇU DES ACTIONS JSON",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = CyberAmber,
+                            color = palette.secondary,
                             fontWeight = FontWeight.Bold
                         )
                     )
                     Text(
                         text = pendingProposal.resume,
-                        style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary)
+                        style = MaterialTheme.typography.titleSmall.copy(color = palette.textPrimary)
                     )
                     Text(
                         text = pendingProposal.sourceLabel,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = if (pendingProposal.usedLocalFallback) CyberAmber else NeonMint
+                            color = if (pendingProposal.usedLocalFallback) palette.secondary else palette.positive
                         )
                     )
 
@@ -380,7 +458,7 @@ fun AiAssistantScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(VoidBlack.copy(alpha = 0.6f))
+                                    .background(palette.background.copy(alpha = 0.6f))
                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -389,13 +467,13 @@ fun AiAssistantScreen(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(ElectricCyan)
+                                        .background(palette.primary)
                                 )
                                 Text(
                                     text = summary,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily,
-                                        color = TextPrimary
+                                        color = palette.textPrimary
                                     )
                                 )
                             }
@@ -404,7 +482,7 @@ fun AiAssistantScreen(
                             items(pendingProposal.rejectedOps) { rej ->
                                 Text(
                                     text = "⚠ $rej",
-                                    style = MaterialTheme.typography.labelSmall.copy(color = NeonCoral)
+                                    style = MaterialTheme.typography.labelSmall.copy(color = palette.danger)
                                 )
                             }
                         }
@@ -421,15 +499,15 @@ fun AiAssistantScreen(
                                 .height(48.dp)
                                 .testTag("ai_reject_button")
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCoral)
+                            Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.danger)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Rejeter", color = NeonCoral)
+                            Text("Rejeter", color = palette.danger)
                         }
                         Button(
                             onClick = onApplyProposal,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberAmber,
-                                contentColor = VoidBlack
+                                containerColor = palette.secondary,
+                                contentColor = palette.background
                             ),
                             modifier = Modifier
                                 .weight(1f)
@@ -442,40 +520,88 @@ fun AiAssistantScreen(
                         }
                     }
                 } else {
-                    Text(
-                        text = "IDÉES RAPIDES (1 TAP)",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = ElectricCyan,
-                            fontWeight = FontWeight.Bold
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "IDÉES RAPIDES (1 TAP)",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = palette.primary,
+                                fontWeight = FontWeight.Bold
+                            )
                         )
-                    )
+                        Text(
+                            text = "${filteredAiActions.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(color = palette.textMuted)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AiIdeaCategory.entries.forEach { cat ->
+                            val selected = activeQaCategory == cat
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 8.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) palette.primary.copy(alpha = 0.22f) else palette.surfaceElevated)
+                                    .border(
+                                        1.dp,
+                                        if (selected) palette.primary else palette.borderSubtle,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { activeQaCategory = cat }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("ai_filter_${cat.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = cat.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (selected) palette.primary else palette.textSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                    }
+
                     LazyColumn(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        items(QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }) { qa ->
+                        items(filteredAiActions, key = { it.id }) { qa ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(RackSurfaceElevated)
-                                    .border(1.dp, RackBorder, RoundedCornerShape(8.dp))
+                                    .background(palette.surfaceElevated)
+                                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
                                     .clickable(enabled = !isBusy) { onTriggerQuickAction(qa) }
-                                    .padding(horizontal = 10.dp),
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("ai_idea_${qa.id}"),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = qa.label,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        color = ElectricCyan,
+                                        color = palette.primary,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
                                 Text(
                                     text = qa.aiPrompt,
-                                    style = MaterialTheme.typography.bodySmall.copy(color = TextMuted),
+                                    style = MaterialTheme.typography.bodySmall.copy(color = palette.textMuted),
                                     maxLines = 1,
                                     modifier = Modifier
                                         .weight(1f)
@@ -500,18 +626,20 @@ fun AiAssistantScreen(
                 placeholder = {
                     Text(
                         "Ex: fais un beat raï à 100 BPM avec une basse qui répond",
-                        color = TextMuted,
+                        color = palette.textMuted,
                         fontSize = 12.sp
                     )
                 },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { submitPrompt() }),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ElectricCyan,
-                    unfocusedBorderColor = RackBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary,
-                    focusedContainerColor = ConsoleSlate,
-                    unfocusedContainerColor = ConsoleSlate
+                    focusedBorderColor = palette.primary,
+                    unfocusedBorderColor = palette.border,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary,
+                    focusedContainerColor = palette.console,
+                    unfocusedContainerColor = palette.console
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -519,15 +647,11 @@ fun AiAssistantScreen(
             )
 
             Button(
-                onClick = {
-                    val toSend = inputText
-                    inputText = ""
-                    onSendPrompt(toSend)
-                },
+                onClick = submitPrompt,
                 enabled = !isBusy && inputText.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricCyan,
-                    contentColor = VoidBlack
+                    containerColor = palette.primary,
+                    contentColor = palette.background
                 ),
                 modifier = Modifier
                     .height(52.dp)
@@ -543,6 +667,7 @@ fun AiAssistantScreen(
 
 @Composable
 private fun ChatBubble(message: AiChatMessage) {
+    val palette = LocalStudioPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
@@ -552,11 +677,11 @@ private fun ChatBubble(message: AiChatMessage) {
                 .widthIn(max = 380.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(
-                    if (message.fromUser) ElectricCyan.copy(alpha = 0.18f) else RackSurfaceElevated
+                    if (message.fromUser) palette.primary.copy(alpha = 0.18f) else palette.surfaceElevated
                 )
                 .border(
                     1.dp,
-                    if (message.fromUser) ElectricCyan.copy(alpha = 0.5f) else RackBorder,
+                    if (message.fromUser) palette.primary.copy(alpha = 0.5f) else palette.border,
                     RoundedCornerShape(10.dp)
                 )
                 .padding(horizontal = 10.dp, vertical = 7.dp)
@@ -565,7 +690,7 @@ private fun ChatBubble(message: AiChatMessage) {
                 Text(
                     text = message.sourceBadge,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (message.sourceBadge.contains("Secours", true)) CyberAmber else NeonMint,
+                        color = if (message.sourceBadge.contains("Secours", true)) palette.secondary else palette.positive,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -574,7 +699,7 @@ private fun ChatBubble(message: AiChatMessage) {
             Text(
                 text = message.text,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = TextPrimary,
+                    color = palette.textPrimary,
                     fontSize = 12.sp
                 )
             )
@@ -588,13 +713,14 @@ fun CustomizeQuickActionsDialog(
     onToggleId: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val palette = LocalStudioPalette.current
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = ConsoleSlate,
+            color = palette.console,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, ElectricCyan.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                .border(1.dp, palette.primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -602,7 +728,7 @@ fun CustomizeQuickActionsDialog(
             ) {
                 Text(
                     text = "Personnaliser la barre Quick Actions",
-                    style = MaterialTheme.typography.titleMedium.copy(color = TextPrimary)
+                    style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
                 )
                 LazyColumn(
                     modifier = Modifier.height(280.dp),
@@ -610,13 +736,13 @@ fun CustomizeQuickActionsDialog(
                 ) {
                     items(QuickActionsRegistry.allActions, key = { it.id }) { qa ->
                         val checked = qa.id in pinnedIds
-                        val accent = if (qa.kind == QuickActionKind.AI) ElectricCyan else CyberAmber
+                        val accent = if (qa.kind == QuickActionKind.AI) palette.primary else palette.secondary
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(RackSurface)
+                                .background(palette.surface)
                                 .clickable { onToggleId(qa.id) }
                                 .padding(horizontal = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -634,14 +760,14 @@ fun CustomizeQuickActionsDialog(
                                 )
                                 Text(
                                     text = qa.label,
-                                    style = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary)
+                                    style = MaterialTheme.typography.bodyMedium.copy(color = palette.textPrimary)
                                 )
                             }
                             Switch(
                                 checked = checked,
                                 onCheckedChange = { onToggleId(qa.id) },
                                 colors = SwitchDefaults.colors(
-                                    checkedThumbColor = VoidBlack,
+                                    checkedThumbColor = palette.background,
                                     checkedTrackColor = accent
                                 )
                             )
@@ -655,8 +781,8 @@ fun CustomizeQuickActionsDialog(
                     Button(
                         onClick = onDismiss,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ElectricCyan,
-                            contentColor = VoidBlack
+                            containerColor = palette.primary,
+                            contentColor = palette.background
                         ),
                         modifier = Modifier.height(48.dp)
                     ) {

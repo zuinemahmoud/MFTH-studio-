@@ -86,5 +86,9 @@ class AudioCommandQueue(
         const val CMD_SET_MASTER_VOL = 6
         const val CMD_SET_METRONOME = 7
         const val CMD_TRIGGER_DRUM = 8
+        const val CMD_PANIC = 9
+        const val CMD_SET_TEST_TONE = 10
+        const val CMD_RESET_UNDERRUNS = 11
+        const val CMD_SET_BUFFER_MODE = 12
     }
 }

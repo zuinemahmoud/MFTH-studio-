@@ -77,13 +77,8 @@ import com.example.pulseforge.ui.mastering.MasteringScreen
 import com.example.pulseforge.ui.mixer.MixerScreen
 import com.example.pulseforge.ui.samples.SamplesScreen
 import com.example.pulseforge.ui.score.ScoreScreen
-import com.example.ui.theme.ConsoleSlate
-import com.example.ui.theme.CyberAmber
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.RackBorder
-import com.example.ui.theme.RackSurface
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.LocalStudioPalette
+import com.example.ui.theme.StudioThemePreset
 
 private enum class PulseTab(val label: String, val icon: ImageVector, val tag: String) {
     RACK("Rack", Icons.Filled.GridView, "tab_rack"),
@@ -109,8 +104,11 @@ fun PulseForgeScreen(
     aiViewModel: AiAndProvidersViewModel,
     samplesViewModel: SamplesViewModel,
     masteringViewModel: MasteringViewModel,
+    activeTheme: StudioThemePreset = StudioThemePreset.CYBER_AMBER,
+    onSelectTheme: (StudioThemePreset) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     val project by viewModel.project.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
@@ -130,6 +128,7 @@ fun PulseForgeScreen(
     val includeMeters by aiViewModel.includeMeters.collectAsStateWithLifecycle()
     val pinnedQuickIds by aiViewModel.pinnedQuickActionIds.collectAsStateWithLifecycle()
     val statusBanner by aiViewModel.statusBanner.collectAsStateWithLifecycle()
+    val lastUserPrompt by aiViewModel.lastUserPrompt.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(PulseTab.RACK) }
     var editingStep by remember { mutableStateOf<StepEditTarget?>(null) }
@@ -138,6 +137,8 @@ fun PulseForgeScreen(
     var showCustomizeQa by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showMidiDialog by remember { mutableStateOf(false) }
+    var showQuickHub by remember { mutableStateOf(false) }
+    var showQuickHelp by remember { mutableStateOf(false) }
     var phaseNotice by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
 
     BackHandler(enabled = activeTab != PulseTab.RACK) {
@@ -161,9 +162,9 @@ fun PulseForgeScreen(
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        ElectricCyan.copy(alpha = 0.08f),
-                        VoidBlack,
-                        CyberAmber.copy(alpha = 0.05f)
+                        palette.primary.copy(alpha = 0.09f),
+                        palette.background,
+                        palette.secondary.copy(alpha = 0.06f)
                     )
                 )
             )
@@ -188,14 +189,15 @@ fun PulseForgeScreen(
                 onOpenProject = { showProjectDialog = true },
                 onRecordInfoClick = {
                     activeTab = PulseTab.SAMPLES
-                }
+                },
+                onOpenQuickAccess = { showQuickHub = true }
             )
 
-            // Workspace Tabs: Rack | Mixeur | Auto | IA | Fournisseurs
+            // Workspace Tabs: Rack | Mixeur | Samples | Auto | Live | Partition | Mastering | IA | Fournisseurs
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ConsoleSlate)
+                    .background(palette.console)
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 10.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -210,10 +212,10 @@ fun PulseForgeScreen(
                             .height(48.dp)
                             .padding(vertical = 6.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) ElectricCyan.copy(alpha = 0.18f) else RackSurface)
+                            .background(if (selected) palette.primary.copy(alpha = 0.18f) else palette.surface)
                             .border(
                                 1.dp,
-                                if (selected) ElectricCyan else RackBorder,
+                                if (selected) palette.primary else palette.border,
                                 RoundedCornerShape(8.dp)
                             )
                             .clickable { activeTab = tab }
@@ -225,13 +227,13 @@ fun PulseForgeScreen(
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = tab.label,
-                            tint = if (selected) ElectricCyan else TextSecondary,
+                            tint = if (selected) palette.primary else palette.textSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelMedium.copy(
-                                color = if (selected) ElectricCyan else TextSecondary,
+                                color = if (selected) palette.primary else palette.textSecondary,
                                 fontWeight = FontWeight.Bold
                             )
                         )
@@ -240,7 +242,7 @@ fun PulseForgeScreen(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(CyberAmber)
+                                    .background(palette.secondary)
                             )
                         }
                     }
@@ -251,8 +253,8 @@ fun PulseForgeScreen(
                         .height(48.dp)
                         .padding(vertical = 6.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(CyberAmber.copy(alpha = 0.14f))
-                        .border(1.dp, CyberAmber.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                        .background(palette.secondary.copy(alpha = 0.14f))
+                        .border(1.dp, palette.secondary.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
                         .clickable { showExportDialog = true }
                         .padding(horizontal = 12.dp)
                         .testTag("header_export_button"),
@@ -262,13 +264,13 @@ fun PulseForgeScreen(
                     Icon(
                         imageVector = Icons.Filled.Download,
                         contentDescription = "Exporter le projet",
-                        tint = CyberAmber,
+                        tint = palette.secondary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "Exporter",
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = CyberAmber,
+                            color = palette.secondary,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -495,6 +497,10 @@ fun PulseForgeScreen(
                         onToggleMeters = aiViewModel::setIncludeMeters,
                         onOpenProviders = { activeTab = PulseTab.PROVIDERS },
                         onTriggerQuickAction = handleQuickAction,
+                        canRegenerate = lastUserPrompt != null,
+                        onRegenerateLast = { aiViewModel.regenerateLastPrompt(project, telemetry) },
+                        onClearChat = aiViewModel::clearChat,
+                        onOpenHelp = { showQuickHelp = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -525,8 +531,8 @@ fun PulseForgeScreen(
         if (activeTab == PulseTab.RACK) {
             FloatingActionButton(
                 onClick = { activeTab = PulseTab.AI },
-                containerColor = VoidBlack,
-                contentColor = ElectricCyan,
+                containerColor = palette.background,
+                contentColor = palette.primary,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -534,7 +540,7 @@ fun PulseForgeScreen(
                     .size(56.dp)
                     .border(
                         width = 1.5.dp,
-                        brush = Brush.linearGradient(listOf(ElectricCyan, CyberAmber)),
+                        brush = Brush.linearGradient(listOf(palette.primary, palette.secondary)),
                         shape = RoundedCornerShape(16.dp)
                     )
                     .testTag("ai_fab_button")
@@ -542,7 +548,7 @@ fun PulseForgeScreen(
                 Icon(
                     imageVector = Icons.Filled.AutoAwesome,
                     contentDescription = stringResource(R.string.ai_assistant_fab),
-                    tint = ElectricCyan
+                    tint = palette.primary
                 )
             }
         }
@@ -564,6 +570,10 @@ fun PulseForgeScreen(
     if (showDiagnostic) {
         AudioDiagnosticDialog(
             telemetry = telemetry,
+            onToggleTestTone = viewModel::toggleTestTone,
+            onSelectStableMode = viewModel::setStableBufferMode,
+            onResetUnderruns = viewModel::resetUnderruns,
+            onPanicAudio = viewModel::panicAudio,
             onDismiss = { showDiagnostic = false }
         )
     }
@@ -607,23 +617,45 @@ fun PulseForgeScreen(
         )
     }
 
-    if (showExportDialog) {
-        ExportDialog(
-            project = project,
-            onDismiss = { showExportDialog = false }
+    if (showQuickHub) {
+        QuickAccessHubDialog(
+            activeTheme = activeTheme,
+            bpm = project.bpm,
+            onSelectTheme = onSelectTheme,
+            onSetBpmPreset = { targetBpm ->
+                viewModel.adjustBpm(targetBpm - project.bpm)
+            },
+            onTriggerQuickAction = handleQuickAction,
+            onNavigateTab = { tabId ->
+                activeTab = when (tabId) {
+                    "rack" -> PulseTab.RACK
+                    "mixer" -> PulseTab.MIXER
+                    "samples" -> PulseTab.SAMPLES
+                    "auto" -> PulseTab.AUTO
+                    "live" -> PulseTab.LIVE
+                    "score" -> PulseTab.SCORE
+                    "mastering" -> PulseTab.MASTERING
+                    "ai" -> PulseTab.AI
+                    "providers" -> PulseTab.PROVIDERS
+                    else -> PulseTab.RACK
+                }
+            },
+            onOpenExport = { showExportDialog = true },
+            onOpenMidi = {
+                viewModel.refreshMidiDevices()
+                showMidiDialog = true
+            },
+            onOpenDiagnostic = { showDiagnostic = true },
+            onOpenHelp = { showQuickHelp = true },
+            onPanicAudio = viewModel::panicAudio,
+            onDismiss = { showQuickHub = false }
         )
     }
 
-    if (showMidiDialog) {
-        MidiControllerDialog(
-            isSupported = viewModel.midiManager.isSupported,
-            devices = midiDevices,
-            connectedName = midiConnectedName,
-            lastEventText = midiLastEvent,
-            onRefresh = viewModel::refreshMidiDevices,
-            onConnect = viewModel::connectMidiDevice,
-            onDisconnect = viewModel::disconnectMidiDevice,
-            onDismiss = { showMidiDialog = false }
+    if (showQuickHelp) {
+        QuickHelpDialog(
+            onDismiss = { showQuickHelp = false },
+            onOpenAi = { activeTab = PulseTab.AI }
         )
     }
 

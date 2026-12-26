@@ -1,36 +1,176 @@
 package com.example.ui.theme
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val PulseForgeColorScheme = darkColorScheme(
-    primary = ElectricCyan,
-    onPrimary = VoidBlack,
-    primaryContainer = ElectricCyanDim,
-    onPrimaryContainer = ElectricCyan,
-    secondary = CyberAmber,
-    onSecondary = VoidBlack,
-    secondaryContainer = CyberAmberDim,
-    onSecondaryContainer = CyberAmber,
-    tertiary = NeonMint,
-    onTertiary = VoidBlack,
+/**
+ * Selectable studio color themes for PulseForge.
+ * All palettes maintain crisp dark-studio contrast with high-legibility accents.
+ */
+enum class StudioThemePreset(
+    val id: String,
+    val label: String,
+    val description: String
+) {
+    CYBER_AMBER("cyber", "Cyber Ambre", "Cyan électrique & ambre néon"),
+    SYNTHWAVE("synthwave", "Synthwave", "Magenta néon & or couchant"),
+    ACID_MATRIX("acid", "Acid Matrix", "Vert acide & lime laser"),
+    TITANIUM_PRO("titanium", "Titanium", "Bleu acier & cuivre studio");
+
+    companion object {
+        fun fromId(id: String?): StudioThemePreset =
+            entries.firstOrNull { it.id == id } ?: CYBER_AMBER
+    }
+}
+
+@Immutable
+data class StudioPalette(
+    val preset: StudioThemePreset,
+    val background: Color,
+    val console: Color,
+    val surface: Color,
+    val surfaceElevated: Color,
+    val border: Color,
+    val borderSubtle: Color,
+    val primary: Color,
+    val primaryDim: Color,
+    val secondary: Color,
+    val secondaryDim: Color,
+    val positive: Color,
+    val danger: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textMuted: Color,
+    val stepEven: Color,
+    val stepOdd: Color
+)
+
+private val CyberPalette = StudioPalette(
+    preset = StudioThemePreset.CYBER_AMBER,
     background = VoidBlack,
-    onBackground = TextPrimary,
-    surface = ConsoleSlate,
-    onSurface = TextPrimary,
-    surfaceVariant = RackSurface,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLow = ConsoleSlate,
-    surfaceContainer = RackSurface,
-    surfaceContainerHigh = RackSurfaceElevated,
-    outline = RackBorder,
-    outlineVariant = RackBorderSubtle,
-    error = NeonCoral,
-    onError = VoidBlack
+    console = ConsoleSlate,
+    surface = RackSurface,
+    surfaceElevated = RackSurfaceElevated,
+    border = RackBorder,
+    borderSubtle = RackBorderSubtle,
+    primary = ElectricCyan,
+    primaryDim = ElectricCyanDim,
+    secondary = CyberAmber,
+    secondaryDim = CyberAmberDim,
+    positive = NeonMint,
+    danger = NeonCoral,
+    textPrimary = TextPrimary,
+    textSecondary = TextSecondary,
+    textMuted = TextMuted,
+    stepEven = StepInactiveEven,
+    stepOdd = StepInactiveOdd
+)
+
+private val SynthwavePalette = StudioPalette(
+    preset = StudioThemePreset.SYNTHWAVE,
+    background = Color(0xFF0A0614),
+    console = Color(0xFF140B24),
+    surface = Color(0xFF1C1033),
+    surfaceElevated = Color(0xFF281747),
+    border = Color(0xFF3E266B),
+    borderSubtle = Color(0xFF2B1A4D),
+    primary = Color(0xFFFF3CAC),
+    primaryDim = Color(0xFF6B1445),
+    secondary = Color(0xFFFFB703),
+    secondaryDim = Color(0xFF664700),
+    positive = Color(0xFF38F9D7),
+    danger = Color(0xFFFF4D6D),
+    textPrimary = Color(0xFFFAF0FF),
+    textSecondary = Color(0xFFC2A8DC),
+    textMuted = Color(0xFF7D6399),
+    stepEven = Color(0xFF24163D),
+    stepOdd = Color(0xFF1A0F2E)
+)
+
+private val AcidMatrixPalette = StudioPalette(
+    preset = StudioThemePreset.ACID_MATRIX,
+    background = Color(0xFF050A07),
+    console = Color(0xFF0A140E),
+    surface = Color(0xFF101F16),
+    surfaceElevated = Color(0xFF182E21),
+    border = Color(0xFF264A35),
+    borderSubtle = Color(0xFF1B3626),
+    primary = Color(0xFF00F57A),
+    primaryDim = Color(0xFF005C2E),
+    secondary = Color(0xFFC6FF00),
+    secondaryDim = Color(0xFF4D6300),
+    positive = Color(0xFF00E5FF),
+    danger = Color(0xFFFF4A6E),
+    textPrimary = Color(0xFFECFFF3),
+    textSecondary = Color(0xFF93BEA4),
+    textMuted = Color(0xFF567D66),
+    stepEven = Color(0xFF15291D),
+    stepOdd = Color(0xFF0E1C14)
+)
+
+private val TitaniumPalette = StudioPalette(
+    preset = StudioThemePreset.TITANIUM_PRO,
+    background = Color(0xFF0D1014),
+    console = Color(0xFF141920),
+    surface = Color(0xFF1B222C),
+    surfaceElevated = Color(0xFF252E3B),
+    border = Color(0xFF364252),
+    borderSubtle = Color(0xFF27313E),
+    primary = Color(0xFF58A6FF),
+    primaryDim = Color(0xFF1C4373),
+    secondary = Color(0xFFF0883E),
+    secondaryDim = Color(0xFF663412),
+    positive = Color(0xFF3FB950),
+    danger = Color(0xFFF85149),
+    textPrimary = Color(0xFFF0F6FC),
+    textSecondary = Color(0xFFA0AEBD),
+    textMuted = Color(0xFF6A7786),
+    stepEven = Color(0xFF202833),
+    stepOdd = Color(0xFF171D26)
+)
+
+fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
+    StudioThemePreset.CYBER_AMBER -> CyberPalette
+    StudioThemePreset.SYNTHWAVE -> SynthwavePalette
+    StudioThemePreset.ACID_MATRIX -> AcidMatrixPalette
+    StudioThemePreset.TITANIUM_PRO -> TitaniumPalette
+}
+
+val LocalStudioPalette = staticCompositionLocalOf { CyberPalette }
+
+private fun StudioPalette.toColorScheme(): ColorScheme = darkColorScheme(
+    primary = primary,
+    onPrimary = background,
+    primaryContainer = primaryDim,
+    onPrimaryContainer = primary,
+    secondary = secondary,
+    onSecondary = background,
+    secondaryContainer = secondaryDim,
+    onSecondaryContainer = secondary,
+    tertiary = positive,
+    onTertiary = background,
+    background = background,
+    onBackground = textPrimary,
+    surface = console,
+    onSurface = textPrimary,
+    surfaceVariant = surface,
+    onSurfaceVariant = textSecondary,
+    surfaceContainerLow = console,
+    surfaceContainer = surface,
+    surfaceContainerHigh = surfaceElevated,
+    outline = border,
+    outlineVariant = borderSubtle,
+    error = danger,
+    onError = background
 )
 
 private val PulseForgeShapes = Shapes(
@@ -42,12 +182,16 @@ private val PulseForgeShapes = Shapes(
 
 @Composable
 fun PulseForgeTheme(
+    themePreset: StudioThemePreset = StudioThemePreset.CYBER_AMBER,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = PulseForgeColorScheme,
-        typography = Typography,
-        shapes = PulseForgeShapes,
-        content = content
-    )
+    val palette = paletteForTheme(themePreset)
+    CompositionLocalProvider(LocalStudioPalette provides palette) {
+        MaterialTheme(
+            colorScheme = palette.toColorScheme(),
+            typography = Typography,
+            shapes = PulseForgeShapes,
+            content = content
+        )
+    }
 }

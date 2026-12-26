@@ -226,20 +226,30 @@ fun StepEditorDialog(
 @Composable
 fun AudioDiagnosticDialog(
     telemetry: AudioTelemetrySnapshot,
+    onToggleTestTone: () -> Unit = {},
+    onSelectStableMode: (Boolean) -> Unit = {},
+    onResetUnderruns: () -> Unit = {},
+    onPanicAudio: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val palette = com.example.ui.theme.LocalStudioPalette.current
     val minutes = telemetry.uptimeSeconds / 60
     val seconds = telemetry.uptimeSeconds % 60
     val uptimeStr = "%02d:%02d".format(minutes, seconds)
     val zeroUnderruns = telemetry.underrunCount == 0
+    val cpuColor = when {
+        telemetry.cpuLoadPercent < 50f -> palette.positive
+        telemetry.cpuLoadPercent < 78f -> palette.secondary
+        else -> palette.danger
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = ConsoleSlate,
+            color = palette.console,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, ElectricCyan.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .border(1.dp, palette.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
         ) {
             Column(
                 modifier = Modifier
@@ -254,11 +264,11 @@ fun AudioDiagnosticDialog(
                     Icon(
                         imageVector = Icons.Filled.GraphicEq,
                         contentDescription = null,
-                        tint = ElectricCyan
+                        tint = palette.primary
                     )
                     Text(
                         text = stringResource(R.string.diag_title),
-                        style = MaterialTheme.typography.titleMedium.copy(color = TextPrimary)
+                        style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
                     )
                 }
 
@@ -268,11 +278,11 @@ fun AudioDiagnosticDialog(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(
-                            if (zeroUnderruns) NeonMint.copy(alpha = 0.14f) else NeonCoral.copy(alpha = 0.16f)
+                            if (zeroUnderruns) palette.positive.copy(alpha = 0.14f) else palette.danger.copy(alpha = 0.16f)
                         )
                         .border(
                             1.dp,
-                            if (zeroUnderruns) NeonMint.copy(alpha = 0.5f) else NeonCoral.copy(alpha = 0.6f),
+                            if (zeroUnderruns) palette.positive.copy(alpha = 0.5f) else palette.danger.copy(alpha = 0.6f),
                             RoundedCornerShape(10.dp)
                         )
                         .padding(10.dp),
@@ -283,7 +293,7 @@ fun AudioDiagnosticDialog(
                         modifier = Modifier
                             .size(10.dp)
                             .clip(CircleShape)
-                            .background(if (zeroUnderruns) NeonMint else NeonCoral)
+                            .background(if (zeroUnderruns) palette.positive else palette.danger)
                     )
                     Text(
                         text = if (zeroUnderruns) {
@@ -292,30 +302,141 @@ fun AudioDiagnosticDialog(
                             "${telemetry.underrunCount} décrochage(s) · Tampon ajusté auto"
                         },
                         style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (zeroUnderruns) NeonMint else NeonCoral,
+                            color = if (zeroUnderruns) palette.positive else palette.danger,
                             fontWeight = FontWeight.Bold
                         )
                     )
                 }
 
-                DiagRow(stringResource(R.string.diag_backend), telemetry.engineModeLabel, ElectricCyan)
-                DiagRow(stringResource(R.string.diag_sample_rate), "${telemetry.sampleRateHz} Hz", TextPrimary)
-                DiagRow(stringResource(R.string.diag_buffer_size), "${telemetry.bufferFrames} frames (burst ${telemetry.burstFrames})", TextPrimary)
-                DiagRow(stringResource(R.string.diag_latency), "%.1f ms".format(telemetry.estimatedLatencyMs), CyberAmber)
-                DiagRow(stringResource(R.string.diag_cpu_load), "%.1f %%".format(telemetry.cpuLoadPercent), if (telemetry.cpuLoadPercent < 50f) NeonMint else CyberAmber)
-                DiagRow(stringResource(R.string.diag_underruns), "${telemetry.underrunCount}", if (zeroUnderruns) NeonMint else NeonCoral)
-                DiagRow(stringResource(R.string.diag_voices), "${telemetry.activeVoices} / 64", ElectricCyan)
-                DiagRow(stringResource(R.string.diag_uptime), uptimeStr, TextPrimary)
+                // Visual CPU load bar
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.surface)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Charge DSP (objectif < 50 %)",
+                            style = MaterialTheme.typography.bodySmall.copy(color = palette.textSecondary)
+                        )
+                        Text(
+                            text = "%.1f %% · %.0f µs".format(telemetry.cpuLoadPercent, telemetry.renderTimeUs),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = cpuColor,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = JetBrainsMonoFontFamily
+                            )
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(palette.background)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth((telemetry.cpuLoadPercent / 100f).coerceIn(0.02f, 1f))
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(cpuColor)
+                        )
+                    }
+                }
+
+                // Stable vs Low-latency mode selector
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isStable = telemetry.stableBufferMode
+                    OutlinedButton(
+                        onClick = { onSelectStableMode(true) },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isStable) palette.primary.copy(alpha = 0.22f) else Color.Transparent,
+                            contentColor = if (isStable) palette.primary else palette.textSecondary
+                        ),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("diag_mode_stable")
+                    ) {
+                        Text("Stable (4×)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { onSelectStableMode(false) },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (!isStable) palette.secondary.copy(alpha = 0.22f) else Color.Transparent,
+                            contentColor = if (!isStable) palette.secondary else palette.textSecondary
+                        ),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("diag_mode_low_latency")
+                    ) {
+                        Text("Faible latence (2×)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+
+                DiagRow(stringResource(R.string.diag_backend), telemetry.engineModeLabel, palette.primary)
+                DiagRow(stringResource(R.string.diag_sample_rate), "${telemetry.sampleRateHz} Hz", palette.textPrimary)
+                DiagRow(stringResource(R.string.diag_buffer_size), "${telemetry.bufferFrames} frames (burst ${telemetry.burstFrames})", palette.textPrimary)
+                DiagRow(stringResource(R.string.diag_latency), "%.1f ms".format(telemetry.estimatedLatencyMs), palette.secondary)
+                DiagRow(stringResource(R.string.diag_underruns), "${telemetry.underrunCount}", if (zeroUnderruns) palette.positive else palette.danger)
+                DiagRow(stringResource(R.string.diag_voices), "${telemetry.activeVoices} / 64", palette.primary)
+                DiagRow("Mémoire JVM", "${telemetry.usedMemoryMb} / ${telemetry.maxMemoryMb} Mo", palette.textPrimary)
+                DiagRow(stringResource(R.string.diag_uptime), uptimeStr, palette.textPrimary)
+
+                // Test sinus & recovery controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onToggleTestTone,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (telemetry.testToneActive) palette.danger else palette.secondary,
+                            contentColor = palette.background
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("diag_test_sine_button")
+                    ) {
+                        Text(
+                            text = if (telemetry.testToneActive) "Stop sinus" else "Test sinus 440Hz",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onResetUnderruns,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("diag_reset_underruns_button")
+                    ) {
+                        Text("RAZ compteurs", fontSize = 12.sp, color = palette.textPrimary)
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
+                    OutlinedButton(
+                        onClick = onPanicAudio,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger),
+                        modifier = Modifier.height(48.dp).testTag("diag_panic_button")
+                    ) {
+                        Text("Panic audio", fontWeight = FontWeight.Bold)
+                    }
                     Button(
                         onClick = onDismiss,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ElectricCyan,
-                            contentColor = VoidBlack
+                            containerColor = palette.primary,
+                            contentColor = palette.background
                         ),
                         modifier = Modifier.height(48.dp)
                     ) {

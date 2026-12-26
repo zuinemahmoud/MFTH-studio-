@@ -40,7 +40,12 @@ data class AudioTelemetrySnapshot(
     val masterGrDb: Float = 0f,
     val liveBpm: Float = 122f,
     val uptimeSeconds: Long = 0L,
-    val engineModeLabel: String = "AudioTrack Low-Latency Float"
+    val engineModeLabel: String = "AudioTrack Low-Latency Float",
+    val testToneActive: Boolean = false,
+    val stableBufferMode: Boolean = true,
+    val renderTimeUs: Float = 0f,
+    val usedMemoryMb: Int = 0,
+    val maxMemoryMb: Int = 0
 )
 
 /**
@@ -101,6 +106,12 @@ class PulseAudioEngine(
         private set
     @Volatile var engineModeLabel: String = "Initialisation…"
         private set
+    @Volatile var testToneActive: Boolean = false
+        private set
+    @Volatile var stableBufferMode: Boolean = true
+        private set
+    @Volatile var lastRenderTimeUs: Float = 0f
+        private set
 
     // Written on audio thread, copied lazily on UI thread in readTelemetry()
     private val telemetryChPeaks = FloatArray(MixerRuntime.MAX_MIX_CHANNELS)
@@ -113,6 +124,7 @@ class PulseAudioEngine(
     @Volatile private var pendingSwing: Float = initialProject.swing
     @Volatile private var pendingMasterVol: Float = initialProject.masterVolume
     @Volatile private var pendingMetronome: Boolean = initialProject.metronomeEnabled
+    @Volatile private var pendingStableMode: Boolean = true
 
     private val probSeedLock = 0x51F7D29B
 
@@ -167,6 +179,44 @@ class PulseAudioEngine(
         commandQueue.enqueue(AudioCommandQueue.CMD_SET_METRONOME, a0 = if (enabled) 1 else 0)
     }
 
+    fun panic() {
+        commandQueue.enqueue(AudioCommandQueue.CMD_PANIC)
+    }
+
+    fun setTestToneEnabled(enabled: Boolean) {
+        testToneActive = enabled
+        commandQueue.enqueue(AudioCommandQueue.CMD_SET_TEST_TONE, a0 = if (enabled) 1 else 0)
+    }
+
+    fun resetUnderruns() {
+        commandQueue.enqueue(AudioCommandQueue.CMD_RESET_UNDERRUNS)
+    }
+
+    fun setStableBufferMode(stable: Boolean) {
+        pendingStableMode = stable
+        stableBufferMode = stable
+        commandQueue.enqueue(AudioCommandQueue.CMD_SET_BUFFER_MODE, a0 = if (stable) 1 else 0)
+    }
+
+    fun panic() {
+        commandQueue.enqueue(AudioCommandQueue.CMD_PANIC)
+    }
+
+    fun setTestToneEnabled(enabled: Boolean) {
+        testToneActive = enabled
+        commandQueue.enqueue(AudioCommandQueue.CMD_SET_TEST_TONE, a0 = if (enabled) 1 else 0)
+    }
+
+    fun resetUnderruns() {
+        commandQueue.enqueue(AudioCommandQueue.CMD_RESET_UNDERRUNS)
+    }
+
+    fun setStableBufferMode(stable: Boolean) {
+        pendingStableMode = stable
+        stableBufferMode = stable
+        commandQueue.enqueue(AudioCommandQueue.CMD_SET_BUFFER_MODE, a0 = if (stable) 1 else 0)
+    }
+
     fun triggerDrum(drumType: DrumType, velocity: Float = 0.92f, channelVolume: Float = 0.9f, pan: Float = 0f) {
         val panQuantized = ((pan.coerceIn(-1f, 1f) + 1f) * 10000f).toInt()
         commandQueue.enqueue(
@@ -186,6 +236,9 @@ class PulseAudioEngine(
         val sr = sampleRateHz.coerceAtLeast(8000)
         val latencyMs = (currentBufferFrames.toFloat() / sr.toFloat()) * 1000f
         val count = telemetryChannelCount.coerceIn(0, MixerRuntime.MAX_MIX_CHANNELS)
+        val rt = Runtime.getRuntime()
+        val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)).toInt().coerceAtLeast(0)
+        val maxMb = (rt.maxMemory() / (1024L * 1024L)).toInt().coerceAtLeast(1)
         return AudioTelemetrySnapshot(
             isPlaying = isPlaying,
             sampleRateHz = sr,
@@ -207,7 +260,12 @@ class PulseAudioEngine(
             masterGrDb = masterGrDb,
             liveBpm = liveBpm,
             uptimeSeconds = engineUptimeSeconds,
-            engineModeLabel = engineModeLabel
+            engineModeLabel = engineModeLabel,
+            testToneActive = testToneActive,
+            stableBufferMode = stableBufferMode,
+            renderTimeUs = lastRenderTimeUs,
+            usedMemoryMb = usedMb,
+            maxMemoryMb = maxMb
         )
     }
 
@@ -302,7 +360,7 @@ class PulseAudioEngine(
         sampleRateHz = nativeSr
         burstFrames = nativeBurst
 
-        var bufferMultiplier = 2
+        var bufferMultiplier = if (pendingStableMode) 4 else 2
         val maxBufferMultiplier = 8
         val initialBufferFrames = nativeBurst * bufferMultiplier
 
@@ -328,14 +386,21 @@ class PulseAudioEngine(
         var playing = false
         var masterVol = pendingMasterVol
         var metronome = pendingMetronome
+        var testTone = false
+        var testTonePhase = 0.0
+        var testToneGain = 0f
+        val testToneInc = (2.0 * kotlin.math.PI * 440.0) / nativeSr.toDouble()
+        val testToneRamp = 1f / (nativeSr * 0.006f).coerceAtLeast(1f)
         var probSeed = probSeedLock
         var lastUnderruns = track?.underrunCount ?: 0
+        var underrunBaseline = lastUnderruns
         var totalFramesRendered = 0L
         var peakLDecay = 0f
         var peakRDecay = 0f
 
         val blockDurationNanos = (blockFrames.toDouble() / nativeSr.toDouble()) * 1_000_000_000.0
         var smoothedCpu = 0f
+        var smoothedRenderUs = 0f
 
         track?.play()
 
@@ -369,6 +434,32 @@ class PulseAudioEngine(
                         AudioCommandQueue.CMD_SET_SWING -> clock.setSwing(cmdSlot.fArg0)
                         AudioCommandQueue.CMD_SET_MASTER_VOL -> masterVol = cmdSlot.fArg0.coerceIn(0f, 1.25f)
                         AudioCommandQueue.CMD_SET_METRONOME -> metronome = cmdSlot.arg0 != 0
+                        AudioCommandQueue.CMD_PANIC -> {
+                            voices.resetAll()
+                            mixerRuntime.reset()
+                            liveFx.reset()
+                            limiter.reset()
+                            testTone = false
+                            testToneActive = false
+                            testToneGain = 0f
+                        }
+                        AudioCommandQueue.CMD_SET_TEST_TONE -> {
+                            testTone = cmdSlot.arg0 != 0
+                            testToneActive = testTone
+                        }
+                        AudioCommandQueue.CMD_RESET_UNDERRUNS -> {
+                            underrunBaseline = track?.underrunCount ?: 0
+                            underrunCount = 0
+                        }
+                        AudioCommandQueue.CMD_SET_BUFFER_MODE -> {
+                            val stable = cmdSlot.arg0 != 0
+                            stableBufferMode = stable
+                            bufferMultiplier = if (stable) 4 else 2
+                            if (track != null) {
+                                val applied = track.setBufferSizeInFrames(nativeBurst * bufferMultiplier)
+                                if (applied > 0) currentBufferFrames = applied
+                            }
+                        }
                         AudioCommandQueue.CMD_TRIGGER_DRUM -> {
                             val pan = (cmdSlot.arg1 / 10000f) - 1f
                             val snap = patternRef.get()
@@ -409,6 +500,26 @@ class PulseAudioEngine(
                     liveFxProcessor = liveFx,
                     liveFxState = liveFxState
                 )
+
+                // Optional pure 440 Hz sine test tone (-12 dBFS, smooth fade in/out, zero alloc)
+                if (testTone || testToneGain > 0.0001f) {
+                    val targetGain = if (testTone) 0.25f else 0f
+                    var fi = 0
+                    while (fi < blockFrames) {
+                        if (testToneGain < targetGain) {
+                            testToneGain = (testToneGain + testToneRamp).coerceAtMost(targetGain)
+                        } else if (testToneGain > targetGain) {
+                            testToneGain = (testToneGain - testToneRamp).coerceAtLeast(targetGain)
+                        }
+                        val sample = (kotlin.math.sin(testTonePhase).toFloat() * testToneGain)
+                        testTonePhase += testToneInc
+                        if (testTonePhase >= 2.0 * kotlin.math.PI) testTonePhase -= 2.0 * kotlin.math.PI
+                        val idx = fi * 2
+                        renderBuffer[idx] = FastDspMath.sanitize(renderBuffer[idx] + sample).coerceIn(-0.98f, 0.98f)
+                        renderBuffer[idx + 1] = FastDspMath.sanitize(renderBuffer[idx + 1] + sample).coerceIn(-0.98f, 0.98f)
+                        fi++
+                    }
+                }
 
                 // 3. Compute metering without allocating
                 var blkPeakL = 0f
@@ -451,7 +562,9 @@ class PulseAudioEngine(
                 val renderElapsed = System.nanoTime() - loopStart
                 val instantCpu = ((renderElapsed / blockDurationNanos) * 100.0).toFloat().coerceIn(0f, 100f)
                 smoothedCpu = smoothedCpu * 0.85f + instantCpu * 0.15f
+                smoothedRenderUs = smoothedRenderUs * 0.85f + (renderElapsed / 1000f) * 0.15f
                 cpuLoadPercent = smoothedCpu
+                lastRenderTimeUs = smoothedRenderUs
 
                 // 4. Write float PCM to AudioTrack (blocking provides exact hardware pacing)
                 if (track != null) {
@@ -465,7 +578,7 @@ class PulseAudioEngine(
                     val currentUnderruns = track.underrunCount
                     if (currentUnderruns != lastUnderruns) {
                         lastUnderruns = currentUnderruns
-                        underrunCount = currentUnderruns
+                        underrunCount = (currentUnderruns - underrunBaseline).coerceAtLeast(0)
                         if (bufferMultiplier < maxBufferMultiplier) {
                             bufferMultiplier++
                             val desired = nativeBurst * bufferMultiplier

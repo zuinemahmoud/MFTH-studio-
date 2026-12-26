@@ -72,6 +72,9 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val _lastUserPrompt = MutableStateFlow<String?>(null)
+    val lastUserPrompt: StateFlow<String?> = _lastUserPrompt.asStateFlow()
+
     private var activeJob: Job? = null
 
     fun clearStatusBanner() {
@@ -261,6 +264,7 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     ) {
         val trimmed = promptText.trim()
         if (trimmed.isEmpty() || _isBusy.value) return
+        _lastUserPrompt.value = trimmed
 
         appendMessage(
             AiChatMessage(
@@ -334,6 +338,40 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         val p = _pendingProposal.value
         _pendingProposal.value = null
         return p
+    }
+
+    fun clearChat() {
+        _pendingProposal.value = null
+        _messages.value = listOf(
+            AiChatMessage(
+                id = "welcome_${System.currentTimeMillis()}",
+                fromUser = false,
+                text = "Conversation réinitialisée. Décrivez votre prochain beat (raï, gnawa, reggaeton, techno, trap, boom bap, synthwave…).",
+                sourceBadge = "PulseForge IA"
+            )
+        )
+    }
+
+    fun regenerateLastPrompt(project: PulseForgeProject, telemetry: AudioTelemetrySnapshot?) {
+        val last = _lastUserPrompt.value ?: return
+        sendPrompt(last, project, telemetry)
+    }
+
+    fun clearChat() {
+        _pendingProposal.value = null
+        _messages.value = listOf(
+            AiChatMessage(
+                id = "welcome_${System.currentTimeMillis()}",
+                fromUser = false,
+                text = "Conversation réinitialisée. Décrivez votre prochain beat (raï, gnawa, reggaeton, techno, trap, boom bap, synthwave…).",
+                sourceBadge = "PulseForge IA"
+            )
+        )
+    }
+
+    fun regenerateLastPrompt(project: PulseForgeProject, telemetry: AudioTelemetrySnapshot?) {
+        val last = _lastUserPrompt.value ?: return
+        sendPrompt(last, project, telemetry)
     }
 
     /**

@@ -59,20 +59,7 @@ import com.example.R
 import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.model.StepData
-import com.example.ui.theme.ConsoleSlate
-import com.example.ui.theme.CyberAmber
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.NeonCoral
-import com.example.ui.theme.RackBorder
-import com.example.ui.theme.RackBorderSubtle
-import com.example.ui.theme.RackSurface
-import com.example.ui.theme.RackSurfaceElevated
-import com.example.ui.theme.StepInactiveEven
-import com.example.ui.theme.StepInactiveOdd
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.LocalStudioPalette
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -98,10 +85,11 @@ fun RackScreen(
     onClearPattern: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     val pattern = project.activePattern
     val stepCount = pattern.stepCount
     val stepScrollState = rememberScrollState()
-    val anySolo = project.channels.any { it.solo }
+    val anySolo = remember(project.channels) { project.channels.any { it.solo } }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Rack Control Strip: 16/32/64 selector, bar quick jump, swing, master vol, clear
@@ -123,8 +111,8 @@ fun RackScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(ConsoleSlate.copy(alpha = 0.85f))
-                .border(width = 1.dp, color = RackBorderSubtle)
+                .background(palette.console.copy(alpha = 0.85f))
+                .border(width = 1.dp, color = palette.borderSubtle)
                 .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -138,7 +126,7 @@ fun RackScreen(
                 Text(
                     text = "CANAL · KIT HYBRIDE",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = ElectricCyan,
+                        color = palette.primary,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp
                     )
@@ -146,7 +134,7 @@ fun RackScreen(
                 Text(
                     text = "$stepCount PAS",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextMuted
+                        color = palette.textMuted
                     )
                 )
             }
@@ -168,9 +156,9 @@ fun RackScreen(
                             .clip(RoundedCornerShape(4.dp))
                             .background(
                                 when {
-                                    isPlayhead -> CyberAmber
-                                    isBarStart -> ElectricCyan.copy(alpha = 0.25f)
-                                    isBeatStart -> RackSurfaceElevated
+                                    isPlayhead -> palette.secondary
+                                    isBarStart -> palette.primary.copy(alpha = 0.25f)
+                                    isBeatStart -> palette.surfaceElevated
                                     else -> Color.Transparent
                                 }
                             ),
@@ -180,10 +168,10 @@ fun RackScreen(
                             text = if (isBeatStart) "${(stepIdx / 4) + 1}" else "·",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = when {
-                                    isPlayhead -> VoidBlack
-                                    isBarStart -> ElectricCyan
-                                    isBeatStart -> TextPrimary
-                                    else -> TextMuted
+                                    isPlayhead -> palette.background
+                                    isBarStart -> palette.primary
+                                    isBeatStart -> palette.textPrimary
+                                    else -> palette.textMuted
                                 },
                                 fontWeight = if (isBeatStart || isPlayhead) FontWeight.Bold else FontWeight.Normal
                             )
@@ -239,6 +227,7 @@ private fun RackToolbar(
     onMasterVolumeChange: (Float) -> Unit,
     onClearPattern: () -> Unit
 ) {
+    val palette = LocalStudioPalette.current
     var swingDragging by remember { mutableStateOf(false) }
     var masterDragging by remember { mutableStateOf(false) }
     val barScrollTrigger = remember { mutableIntStateOf(-1) }
@@ -255,7 +244,7 @@ private fun RackToolbar(
     val toolbarScroll = rememberScrollState()
 
     Surface(
-        color = RackSurface.copy(alpha = 0.7f),
+        color = palette.surface.copy(alpha = 0.7f),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -270,8 +259,8 @@ private fun RackToolbar(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(ElectricCyan.copy(alpha = 0.14f))
-                    .border(1.dp, ElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .background(palette.primary.copy(alpha = 0.14f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -280,12 +269,12 @@ private fun RackToolbar(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(ElectricCyan)
+                        .background(palette.primary)
                 )
                 Text(
                     text = stringResource(R.string.phase_badge_rack),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = ElectricCyan,
+                        color = palette.primary,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -295,8 +284,8 @@ private fun RackToolbar(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(VoidBlack.copy(alpha = 0.7f))
-                    .border(1.dp, RackBorder, RoundedCornerShape(8.dp)),
+                    .background(palette.background.copy(alpha = 0.7f))
+                    .border(1.dp, palette.border, RoundedCornerShape(8.dp)),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PulseForgeProject.SUPPORTED_STEP_COUNTS.forEach { count ->
@@ -306,7 +295,7 @@ private fun RackToolbar(
                             .minimumInteractiveComponentSize()
                             .height(48.dp)
                             .clip(RoundedCornerShape(7.dp))
-                            .background(if (selected) ElectricCyan else Color.Transparent)
+                            .background(if (selected) palette.primary else Color.Transparent)
                             .clickable { onStepCountChange(count) }
                             .padding(horizontal = 12.dp)
                             .testTag("step_count_${count}_button"),
@@ -315,7 +304,7 @@ private fun RackToolbar(
                         Text(
                             text = "$count",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                color = if (selected) VoidBlack else TextSecondary,
+                                color = if (selected) palette.background else palette.textSecondary,
                                 fontWeight = FontWeight.Bold
                             )
                         )
@@ -337,10 +326,10 @@ private fun RackToolbar(
                                 .height(48.dp)
                                 .padding(vertical = 8.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (isCurrent) CyberAmber.copy(alpha = 0.25f) else RackSurfaceElevated)
+                                .background(if (isCurrent) palette.secondary.copy(alpha = 0.25f) else palette.surfaceElevated)
                                 .border(
                                     1.dp,
-                                    if (isCurrent) CyberAmber else RackBorder,
+                                    if (isCurrent) palette.secondary else palette.border,
                                     RoundedCornerShape(6.dp)
                                 )
                                 .clickable {
@@ -353,7 +342,7 @@ private fun RackToolbar(
                             Text(
                                 text = "M$b",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (isCurrent) CyberAmber else TextPrimary,
+                                    color = if (isCurrent) palette.secondary else palette.textPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
@@ -369,7 +358,7 @@ private fun RackToolbar(
             ) {
                 Text(
                     text = "${stringResource(R.string.rack_swing_label).uppercase()} ${(swing * 100f).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(color = CyberAmber),
+                    style = MaterialTheme.typography.labelSmall.copy(color = palette.secondary),
                     modifier = Modifier.width(74.dp)
                 )
                 Slider(
@@ -387,9 +376,9 @@ private fun RackToolbar(
                         .width(106.dp)
                         .testTag("swing_slider"),
                     colors = SliderDefaults.colors(
-                        thumbColor = CyberAmber,
-                        activeTrackColor = CyberAmber,
-                        inactiveTrackColor = RackBorder
+                        thumbColor = palette.secondary,
+                        activeTrackColor = palette.secondary,
+                        inactiveTrackColor = palette.border
                     )
                 )
             }
@@ -402,12 +391,12 @@ private fun RackToolbar(
                 Icon(
                     imageVector = Icons.Filled.VolumeUp,
                     contentDescription = "Master",
-                    tint = ElectricCyan,
+                    tint = palette.primary,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = "${(masterVolume * 100f).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan),
+                    style = MaterialTheme.typography.labelSmall.copy(color = palette.primary),
                     modifier = Modifier.width(34.dp)
                 )
                 Slider(
@@ -425,9 +414,9 @@ private fun RackToolbar(
                         .width(100.dp)
                         .testTag("master_volume_slider"),
                     colors = SliderDefaults.colors(
-                        thumbColor = ElectricCyan,
-                        activeTrackColor = ElectricCyan,
-                        inactiveTrackColor = RackBorder
+                        thumbColor = palette.primary,
+                        activeTrackColor = palette.primary,
+                        inactiveTrackColor = palette.border
                     )
                 )
             }
@@ -439,8 +428,8 @@ private fun RackToolbar(
                     .height(48.dp)
                     .padding(vertical = 6.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(RackSurfaceElevated)
-                    .border(1.dp, RackBorder, RoundedCornerShape(8.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
                     .clickable(onClick = onClearPattern)
                     .padding(horizontal = 10.dp)
                     .testTag("clear_pattern_button"),
@@ -450,13 +439,13 @@ private fun RackToolbar(
                 Icon(
                     imageVector = Icons.Filled.DeleteSweep,
                     contentDescription = stringResource(R.string.rack_clear_pattern),
-                    tint = NeonCoral,
+                    tint = palette.danger,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = stringResource(R.string.rack_clear_pattern),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = TextPrimary,
+                        color = palette.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -482,6 +471,7 @@ private fun ChannelRackRow(
     onToggleStep: (Int) -> Unit,
     onLongPressStep: (Int, StepData) -> Unit
 ) {
+    val palette = LocalStudioPalette.current
     val accentColor = Color(channel.colorHex)
     var padFlash by remember { mutableIntStateOf(0) }
     var volDragging by remember { mutableStateOf(false) }
@@ -495,7 +485,7 @@ private fun ChannelRackRow(
     }
 
     val padBg by animateColorAsState(
-        targetValue = if (padFlash > 0) accentColor.copy(alpha = 0.35f) else RackSurfaceElevated,
+        targetValue = if (padFlash > 0) accentColor.copy(alpha = 0.35f) else palette.surfaceElevated,
         label = "pad_flash"
     )
 
@@ -503,8 +493,8 @@ private fun ChannelRackRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(RackSurface)
-            .border(1.dp, RackBorderSubtle, RoundedCornerShape(10.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.borderSubtle, RoundedCornerShape(10.dp))
             .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -525,7 +515,7 @@ private fun ChannelRackRow(
                     .background(padBg)
                     .border(
                         1.dp,
-                        if (effectiveMuted) RackBorderSubtle else accentColor.copy(alpha = 0.45f),
+                        if (effectiveMuted) palette.borderSubtle else accentColor.copy(alpha = 0.45f),
                         RoundedCornerShape(8.dp)
                     )
                     .clickable {
@@ -543,7 +533,7 @@ private fun ChannelRackRow(
                         .width(4.dp)
                         .height(30.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(if (effectiveMuted) TextMuted else accentColor)
+                        .background(if (effectiveMuted) palette.textMuted else accentColor)
                 )
                 Column(
                     modifier = Modifier.weight(1f),
@@ -552,7 +542,7 @@ private fun ChannelRackRow(
                     Text(
                         text = channel.name,
                         style = MaterialTheme.typography.titleSmall.copy(
-                            color = if (effectiveMuted) TextMuted else TextPrimary,
+                            color = if (effectiveMuted) palette.textMuted else palette.textPrimary,
                             fontSize = 11.sp
                         ),
                         maxLines = 1,
@@ -573,9 +563,9 @@ private fun ChannelRackRow(
                             .fillMaxWidth()
                             .height(18.dp),
                         colors = SliderDefaults.colors(
-                            thumbColor = if (effectiveMuted) TextMuted else accentColor,
-                            activeTrackColor = if (effectiveMuted) TextMuted else accentColor.copy(alpha = 0.85f),
-                            inactiveTrackColor = VoidBlack
+                            thumbColor = if (effectiveMuted) palette.textMuted else accentColor,
+                            activeTrackColor = if (effectiveMuted) palette.textMuted else accentColor.copy(alpha = 0.85f),
+                            inactiveTrackColor = palette.background
                         )
                     )
                 }
@@ -587,10 +577,10 @@ private fun ChannelRackRow(
                     .size(width = 48.dp, height = 48.dp)
                     .padding(horizontal = 3.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (channel.muted) NeonCoral.copy(alpha = 0.88f) else RackSurfaceElevated)
+                    .background(if (channel.muted) palette.danger.copy(alpha = 0.88f) else palette.surfaceElevated)
                     .border(
                         1.dp,
-                        if (channel.muted) NeonCoral else RackBorder,
+                        if (channel.muted) palette.danger else palette.border,
                         RoundedCornerShape(6.dp)
                     )
                     .clickable(onClick = onToggleMute)
@@ -600,7 +590,7 @@ private fun ChannelRackRow(
                 Text(
                     text = stringResource(R.string.rack_mute_short),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (channel.muted) VoidBlack else TextSecondary,
+                        color = if (channel.muted) palette.background else palette.textSecondary,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -612,10 +602,10 @@ private fun ChannelRackRow(
                     .size(width = 48.dp, height = 48.dp)
                     .padding(horizontal = 3.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (channel.solo) CyberAmber else RackSurfaceElevated)
+                    .background(if (channel.solo) palette.secondary else palette.surfaceElevated)
                     .border(
                         1.dp,
-                        if (channel.solo) CyberAmber else RackBorder,
+                        if (channel.solo) palette.secondary else palette.border,
                         RoundedCornerShape(6.dp)
                     )
                     .clickable(onClick = onToggleSolo)
@@ -625,7 +615,7 @@ private fun ChannelRackRow(
                 Text(
                     text = stringResource(R.string.rack_solo_short),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (channel.solo) VoidBlack else TextSecondary,
+                        color = if (channel.solo) palette.background else palette.textSecondary,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -677,18 +667,19 @@ private fun StepCell(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     val baseColor = when {
         step.active && effectiveMuted -> accentColor.copy(alpha = 0.22f)
-        step.active -> Color(0xFF0E1624)
-        isEvenBeatGroup -> StepInactiveEven
-        else -> StepInactiveOdd
+        step.active -> palette.surface
+        isEvenBeatGroup -> palette.stepEven
+        else -> palette.stepOdd
     }
     val borderColor = when {
         isPlayhead && step.active -> Color.White
-        isPlayhead -> CyberAmber
+        isPlayhead -> palette.secondary
         step.active && !effectiveMuted -> accentColor.copy(alpha = 0.9f)
         step.active -> accentColor.copy(alpha = 0.4f)
-        else -> RackBorderSubtle
+        else -> palette.borderSubtle
     }
     val borderWidth = if (isPlayhead) 2.dp else 1.dp
 
@@ -740,16 +731,16 @@ private fun StepCell(
                         .padding(3.dp)
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(CyberAmber)
-                        .border(0.5.dp, VoidBlack, CircleShape)
+                        .background(palette.secondary)
+                        .border(0.5.dp, palette.background, CircleShape)
                 )
             }
         } else if (isPlayhead) {
-            // Subtle amber playhead column pulse on inactive steps
+            // Subtle secondary playhead column pulse on inactive steps
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(CyberAmber.copy(alpha = 0.14f))
+                    .background(palette.secondary.copy(alpha = 0.14f))
             )
         }
     }

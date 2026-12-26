@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCut
@@ -414,11 +415,47 @@ fun SamplesScreen(
                             )
                         }
                     }
+                    // 1-tap send full sample to Rack
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .padding(vertical = 5.dp)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(NeonMint.copy(alpha = 0.18f))
+                            .border(1.dp, NeonMint, RoundedCornerShape(7.dp))
+                            .clickable {
+                                onSendSliceToRack(
+                                    listOf(SampleSlice(0, 0, selectedItem.frameCount.coerceAtLeast(1))),
+                                    selectedItem.name
+                                )
+                            }
+                            .padding(horizontal = 8.dp)
+                            .testTag("samples_add_to_rack_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Ajouter au Rack",
+                                tint = NeonMint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Ajouter au Rack",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = NeonMint,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
                     // Play / Stop Preview button
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .height(38.dp)
+                            .height(48.dp)
+                            .padding(vertical = 5.dp)
                             .clip(RoundedCornerShape(7.dp))
                             .background(if (isPlaying) NeonCoral.copy(alpha = 0.26f) else ElectricCyan.copy(alpha = 0.22f))
                             .border(1.dp, if (isPlaying) NeonCoral else ElectricCyan, RoundedCornerShape(7.dp))

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
@@ -56,19 +57,8 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.audio.SampleClock
-import com.example.ui.theme.ConsoleSlate
-import com.example.ui.theme.CyberAmber
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.NeonCoral
-import com.example.ui.theme.NeonMint
-import com.example.ui.theme.RackBorder
-import com.example.ui.theme.RackSurface
-import com.example.ui.theme.RackSurfaceElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.LocalStudioPalette
 import kotlin.math.roundToInt
 
 @Composable
@@ -89,18 +79,21 @@ fun TransportBar(
     onOpenDiagnostic: () -> Unit,
     onOpenProject: () -> Unit,
     onRecordInfoClick: () -> Unit,
+    onOpenQuickAccess: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
+
     val playBg by animateColorAsState(
-        targetValue = if (telemetry.isPlaying) CyberAmber else RackSurfaceElevated,
+        targetValue = if (telemetry.isPlaying) palette.secondary else palette.surfaceElevated,
         label = "play_bg"
     )
     val playTint by animateColorAsState(
-        targetValue = if (telemetry.isPlaying) VoidBlack else CyberAmber,
+        targetValue = if (telemetry.isPlaying) palette.background else palette.secondary,
         label = "play_tint"
     )
     val metroBg by animateColorAsState(
-        targetValue = if (metronomeEnabled) ElectricCyan.copy(alpha = 0.2f) else RackSurface,
+        targetValue = if (metronomeEnabled) palette.primary.copy(alpha = 0.2f) else palette.surface,
         label = "metro_bg"
     )
 
@@ -108,7 +101,7 @@ fun TransportBar(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = ConsoleSlate,
+        color = palette.console,
         tonalElevation = 4.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -126,8 +119,8 @@ fun TransportBar(
                         .minimumInteractiveComponentSize()
                         .height(48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(RackSurface)
-                        .border(1.dp, RackBorder, RoundedCornerShape(10.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenProject)
                         .padding(horizontal = 10.dp)
                         .testTag("project_button"),
@@ -139,7 +132,7 @@ fun TransportBar(
                             .size(10.dp)
                             .clip(CircleShape)
                             .background(
-                                Brush.linearGradient(listOf(ElectricCyan, CyberAmber))
+                                Brush.linearGradient(listOf(palette.primary, palette.secondary))
                             )
                     )
                     Column(verticalArrangement = Arrangement.Center) {
@@ -147,7 +140,7 @@ fun TransportBar(
                             text = "PULSEFORGE",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                color = ElectricCyan,
+                                color = palette.primary,
                                 letterSpacing = 1.2.sp
                             ),
                             maxLines = 1
@@ -155,7 +148,7 @@ fun TransportBar(
                         Text(
                             text = projectName,
                             style = MaterialTheme.typography.titleSmall.copy(
-                                color = TextPrimary,
+                                color = palette.textPrimary,
                                 fontSize = 12.sp
                             ),
                             maxLines = 1,
@@ -165,17 +158,17 @@ fun TransportBar(
                     Icon(
                         imageVector = Icons.Filled.FolderOpen,
                         contentDescription = stringResource(R.string.menu_project_desc),
-                        tint = TextSecondary,
+                        tint = palette.textSecondary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
 
-                // Transport buttons: Play, Stop, Record (Phase 2 notice), Metronome
+                // Transport buttons: Play, Stop, Record (Samples), Metronome
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(VoidBlack.copy(alpha = 0.6f))
-                        .border(1.dp, RackBorder, RoundedCornerShape(10.dp))
+                        .background(palette.background.copy(alpha = 0.6f))
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                         .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -187,7 +180,7 @@ fun TransportBar(
                             .background(playBg)
                             .border(
                                 width = 1.dp,
-                                color = if (telemetry.isPlaying) CyberAmber else CyberAmber.copy(alpha = 0.45f),
+                                color = if (telemetry.isPlaying) palette.secondary else palette.secondary.copy(alpha = 0.45f),
                                 shape = RoundedCornerShape(8.dp)
                             )
                             .clickable(onClick = onPlayPause)
@@ -213,7 +206,7 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.Filled.Stop,
                             contentDescription = stringResource(R.string.transport_stop),
-                            tint = TextPrimary,
+                            tint = palette.textPrimary,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -227,7 +220,7 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.Filled.FiberManualRecord,
                             contentDescription = stringResource(R.string.transport_record),
-                            tint = NeonCoral.copy(alpha = 0.45f),
+                            tint = palette.danger.copy(alpha = 0.55f),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -240,7 +233,7 @@ fun TransportBar(
                             .background(metroBg)
                             .border(
                                 1.dp,
-                                if (metronomeEnabled) ElectricCyan else Color.Transparent,
+                                if (metronomeEnabled) palette.primary else Color.Transparent,
                                 RoundedCornerShape(8.dp)
                             )
                             .clickable(onClick = onToggleMetronome)
@@ -250,7 +243,7 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.Outlined.Timer,
                             contentDescription = stringResource(R.string.transport_metronome),
-                            tint = if (metronomeEnabled) ElectricCyan else TextSecondary,
+                            tint = if (metronomeEnabled) palette.primary else palette.textSecondary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -261,8 +254,8 @@ fun TransportBar(
                     modifier = Modifier
                         .height(48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(VoidBlack)
-                        .border(1.dp, ElectricCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .background(palette.background)
+                        .border(1.dp, palette.primary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -270,7 +263,7 @@ fun TransportBar(
                     Text(
                         text = "BAR · BEAT · TICK",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = TextMuted,
+                            color = palette.textMuted,
                             fontSize = 8.sp,
                             letterSpacing = 0.8.sp
                         )
@@ -279,7 +272,7 @@ fun TransportBar(
                         text = SampleClock.formatPosition(telemetry.currentTick),
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = JetBrainsMonoFontFamily,
-                            color = ElectricCyan,
+                            color = palette.primary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         ),
@@ -292,8 +285,8 @@ fun TransportBar(
                     modifier = Modifier
                         .height(48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(RackSurface)
-                        .border(1.dp, RackBorder, RoundedCornerShape(10.dp)),
+                        .background(palette.surface)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -305,7 +298,7 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.Filled.Remove,
                             contentDescription = stringResource(R.string.transport_bpm_minus),
-                            tint = TextPrimary,
+                            tint = palette.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -323,7 +316,7 @@ fun TransportBar(
                         Text(
                             text = "${bpm.roundToInt()}",
                             style = MaterialTheme.typography.labelLarge.copy(
-                                color = CyberAmber,
+                                color = palette.secondary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -331,7 +324,7 @@ fun TransportBar(
                         Text(
                             text = "BPM · TAP",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
+                                color = palette.textMuted,
                                 fontSize = 8.sp
                             )
                         )
@@ -346,7 +339,7 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.Filled.Add,
                             contentDescription = stringResource(R.string.transport_bpm_plus),
-                            tint = TextPrimary,
+                            tint = palette.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -356,8 +349,8 @@ fun TransportBar(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(RackSurface)
-                        .border(1.dp, RackBorder, RoundedCornerShape(10.dp)),
+                        .background(palette.surface)
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -370,7 +363,7 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Undo,
                             contentDescription = stringResource(R.string.transport_undo),
-                            tint = if (canUndo) TextPrimary else TextMuted.copy(alpha = 0.4f),
+                            tint = if (canUndo) palette.textPrimary else palette.textMuted.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -384,10 +377,29 @@ fun TransportBar(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Redo,
                             contentDescription = stringResource(R.string.transport_redo),
-                            tint = if (canRedo) TextPrimary else TextMuted.copy(alpha = 0.4f),
+                            tint = if (canRedo) palette.textPrimary else palette.textMuted.copy(alpha = 0.4f),
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                }
+
+                // Quick Access Hub / Themes button
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.secondary.copy(alpha = 0.14f))
+                        .border(1.dp, palette.secondary.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenQuickAccess)
+                        .testTag("quick_access_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = "Accès rapide et thèmes",
+                        tint = palette.secondary,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
 
                 // Stereo VU Meter + Diagnostic button
@@ -396,10 +408,10 @@ fun TransportBar(
                         .minimumInteractiveComponentSize()
                         .height(48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(VoidBlack)
+                        .background(palette.background)
                         .border(
                             1.dp,
-                            if (telemetry.underrunCount == 0) RackBorder else NeonCoral.copy(alpha = 0.7f),
+                            if (telemetry.underrunCount == 0) palette.border else palette.danger.copy(alpha = 0.7f),
                             RoundedCornerShape(10.dp)
                         )
                         .clickable(onClick = onOpenDiagnostic)
@@ -413,6 +425,11 @@ fun TransportBar(
                         peakR = telemetry.peakRight,
                         rmsL = telemetry.rmsLeft,
                         rmsR = telemetry.rmsRight,
+                        primary = palette.primary,
+                        secondary = palette.secondary,
+                        danger = palette.danger,
+                        trackBg = palette.surfaceElevated,
+                        peakColor = palette.textPrimary,
                         modifier = Modifier
                             .width(68.dp)
                             .height(18.dp)
@@ -426,12 +443,12 @@ fun TransportBar(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(if (telemetry.underrunCount == 0) NeonMint else NeonCoral)
+                                    .background(if (telemetry.underrunCount == 0) palette.positive else palette.danger)
                             )
                             Text(
                                 text = "${telemetry.cpuLoadPercent.roundToInt()}%",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = TextPrimary,
+                                    color = palette.textPrimary,
                                     fontWeight = FontWeight.Bold
                                 )
                             )
@@ -439,7 +456,7 @@ fun TransportBar(
                         Text(
                             text = "${telemetry.estimatedLatencyMs.roundToInt()}ms",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = TextMuted,
+                                color = palette.textMuted,
                                 fontSize = 9.sp
                             )
                         )
@@ -447,7 +464,7 @@ fun TransportBar(
                     Icon(
                         imageVector = Icons.Filled.GraphicEq,
                         contentDescription = stringResource(R.string.transport_diag),
-                        tint = ElectricCyan,
+                        tint = palette.primary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -463,9 +480,9 @@ fun TransportBar(
                     .background(
                         Brush.horizontalGradient(
                             listOf(
-                                ElectricCyan.copy(alpha = 0.55f),
-                                RackBorder,
-                                CyberAmber.copy(alpha = 0.45f)
+                                palette.primary.copy(alpha = 0.55f),
+                                palette.border,
+                                palette.secondary.copy(alpha = 0.45f)
                             )
                         )
                     )
@@ -480,26 +497,31 @@ private fun StereoVuMeter(
     peakR: Float,
     rmsL: Float,
     rmsR: Float,
+    primary: Color,
+    secondary: Color,
+    danger: Color,
+    trackBg: Color,
+    peakColor: Color,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         val barH = (size.height - 4.dp.toPx()) / 2f
         val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
         val meterBrush = Brush.horizontalGradient(
-            0.0f to ElectricCyan,
-            0.68f to CyberAmber,
-            1.0f to NeonCoral
+            0.0f to primary,
+            0.68f to secondary,
+            1.0f to danger
         )
 
         // Track backgrounds
         drawRoundRect(
-            color = Color(0xFF1A2438),
+            color = trackBg,
             topLeft = Offset(0f, 0f),
             size = Size(size.width, barH),
             cornerRadius = radius
         )
         drawRoundRect(
-            color = Color(0xFF1A2438),
+            color = trackBg,
             topLeft = Offset(0f, barH + 4.dp.toPx()),
             size = Size(size.width, barH),
             cornerRadius = radius
@@ -532,14 +554,14 @@ private fun StereoVuMeter(
         val peakRX = (peakR.coerceIn(0f, 1f) * (size.width - 2.dp.toPx()))
         if (peakL > 0.02f) {
             drawRect(
-                color = if (peakL > 0.88f) NeonCoral else TextPrimary,
+                color = if (peakL > 0.88f) danger else peakColor,
                 topLeft = Offset(peakLX, 0f),
                 size = Size(2.dp.toPx(), barH)
             )
         }
         if (peakR > 0.02f) {
             drawRect(
-                color = if (peakR > 0.88f) NeonCoral else TextPrimary,
+                color = if (peakR > 0.88f) danger else peakColor,
                 topLeft = Offset(peakRX, barH + 4.dp.toPx()),
                 size = Size(2.dp.toPx(), barH)
             )

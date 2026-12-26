@@ -98,16 +98,24 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     val midiConnectedName: StateFlow<String?> = midiManager.connectedName
     val midiLastEvent: StateFlow<String> = midiManager.lastEventText
 
+    private val audioPrefs = application.getSharedPreferences("pulseforge_audio", android.content.Context.MODE_PRIVATE)
     private var saveJob: Job? = null
     private var tapTimestamps = ArrayDeque<Long>()
 
     init {
+        val savedStable = audioPrefs.getBoolean("stable_buffer_mode", true)
+        engine.setStableBufferMode(savedStable)
         engine.startEngine()
         midiManager.refreshDevices()
         viewModelScope.launch {
+            var idleTickCounter = 0
             while (isActive) {
-                _telemetry.value = engine.readTelemetry()
-                delay(33L) // ~30 Hz UI telemetry polling; audio clock is strictly sample-based
+                val active = engine.isPlaying || engine.testToneActive || engine.activeVoices > 0 || engine.peakLeft > 0.002f || engine.peakRight > 0.002f
+                if (active || idleTickCounter == 0) {
+                    _telemetry.value = engine.readTelemetry()
+                }
+                idleTickCounter = if (active) 0 else (idleTickCounter + 1) % 6
+                delay(if (active) 33L else 180L) // Fast 30Hz when active, low-power ~5Hz idle
             }
         }
     }
@@ -163,6 +171,48 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun stopPlayback() {
         engine.stop()
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun panicAudio() {
+        engine.panic()
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun toggleTestTone() {
+        engine.setTestToneEnabled(!engine.testToneActive)
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun setStableBufferMode(stable: Boolean) {
+        audioPrefs.edit().putBoolean("stable_buffer_mode", stable).apply()
+        engine.setStableBufferMode(stable)
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun resetUnderruns() {
+        engine.resetUnderruns()
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun panicAudio() {
+        engine.panic()
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun toggleTestTone() {
+        engine.setTestToneEnabled(!engine.testToneActive)
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun setStableBufferMode(stable: Boolean) {
+        audioPrefs.edit().putBoolean("stable_buffer_mode", stable).apply()
+        engine.setStableBufferMode(stable)
+        _telemetry.value = engine.readTelemetry()
+    }
+
+    fun resetUnderruns() {
+        engine.resetUnderruns()
         _telemetry.value = engine.readTelemetry()
     }
 
