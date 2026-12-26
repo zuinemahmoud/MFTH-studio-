@@ -17,29 +17,99 @@ jobs:
 
     steps:
       - name: Récupérer le dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configurer JDK 21 (Temurin)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Configurer Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Installer Android SDK 37 et Build-Tools 37.0.0
+      - name: Configurer Android SDK 37 et Build-Tools 37.0.0
+        shell: bash
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          set -euo pipefail
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "ERROR: Android SDK introuvable ($SDK_ROOT)." >&2
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          # Localiser sdkmanager préinstallé sur ubuntu-latest (évite android-actions/setup-android@v3
+          # qui échoue avec Node.js 20, cmdline-tools 404 et l'ancien paquet 'tools').
+          find_sdkmanager() {
+            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+            elif command -v sdkmanager >/dev/null 2>&1; then
+              command -v sdkmanager
+            elif [ -d "$SDK_ROOT/cmdline-tools" ]; then
+              find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true
+            fi
+          }
+
+          SDKMANAGER="$(find_sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager introuvable dans $SDK_ROOT" >&2
+            exit 1
+          fi
+
+          echo "Utilisation de sdkmanager: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+
+          # Accepter les licences sans erreur SIGPIPE sous pipefail
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
+
+          # Mettre à jour cmdline-tools pour disposer des métadonnées API 37
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "cmdline-tools;latest" > /dev/null 2>&1 || true
+          SDKMANAGER="$(find_sdkmanager || true)"
+
+          # Installer platform-tools, build-tools 37.0.0 et platforms;android-37.0
+          { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools"
+
+          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+            { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0" \
+              || { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-37.0"
+          fi
+
+          if [ ! -d "$SDK_ROOT/build-tools/37.0.0" ]; then
+            { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;37.0.0" \
+              || { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "build-tools;37.0.0"
+          fi
+
+          # Corriger l'écart de nommage android-37 vs android-37.0
+          if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
+            ln -s android-37.0 "$SDK_ROOT/platforms/android-37"
+            echo "Lien symbolique créé : platforms/android-37 -> android-37.0"
+          fi
+
+          echo "Platforms disponibles :"
+          ls -1 "$SDK_ROOT/platforms"
+          echo "Build-Tools disponibles :"
+          ls -1 "$SDK_ROOT/build-tools"
 
       - name: Restaurer debug.keystore pour debugConfig
+        shell: bash
         run: |
-          if [ -f "debug.keystore.base64" ]; then
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "debug.keystore restauré depuis debug.keystore.base64"
-          else
-            echo "debug.keystore.base64 absent — génération d'un debug.keystore local"
+          set -euo pipefail
+
+          restore_ok=0
+          if [ -s "debug.keystore.base64" ]; then
+            if tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore \
+              && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "debug.keystore restauré et validé depuis debug.keystore.base64"
+              restore_ok=1
+            else
+              echo "debug.keystore.base64 invalide — régénération d'un debug.keystore local"
+              rm -f debug.keystore
+            fi
+          fi
+
+          if [ "$restore_ok" -eq 0 ]; then
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -51,17 +121,24 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Rendre gradlew exécutable
-        run: chmod +x gradlew
+      - name: Préparer Gradle Wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          test -f gradle/wrapper/gradle-wrapper.jar
+          test -f gradle/wrapper/gradle-wrapper.properties
 
       - name: Configurer le cache Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
 
       - name: Exécuter les tests unitaires et compiler l'APK Debug
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
 
       - name: Publier l'APK Debug
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: PulseForge-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -70,7 +147,7 @@ jobs:
 
       - name: Publier le rapport de tests
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unit-test-report
           path: app/build/reports/tests/testDebugUnitTest/
