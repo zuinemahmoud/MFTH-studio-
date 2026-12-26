@@ -48,9 +48,9 @@ class SamplesAndSlicerTest {
     }
 
     @Test
-    fun `factory sample generator synthesizes 16 finite audible royalty-free samples`() {
+    fun `factory sample generator synthesizes 60 finite audible royalty-free samples`() {
         val presets = FactorySampleGenerator.allPresets()
-        assertEquals(16, presets.size)
+        assertEquals(60, presets.size)
         for (preset in presets) {
             val buf = preset.generator(24000)
             assertTrue("${preset.id} must have frames", buf.frameCount > 1000)

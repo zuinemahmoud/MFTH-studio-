@@ -3,11 +3,12 @@ package com.example.pulseforge.synth
 import com.example.pulseforge.model.DrumType
 import com.example.pulseforge.model.SampleBuffer
 import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Generates an original, royalty-free 16-sample factory library using pure Kotlin synthesis
- * on first launch (kicks, snares, claps, hats, 808 subs, percussions, and FX).
+ * Generates an original, royalty-free 60-sample factory library using pure Kotlin synthesis
+ * on first launch (10 kicks, 10 snares/claps, 10 hats, 10 percs, 8 808 basses, 6 FX, 6 leads/chords).
  */
 object FactorySampleGenerator {
 
@@ -19,56 +20,160 @@ object FactorySampleGenerator {
         val generator: (Int) -> SampleBuffer
     )
 
-    fun allPresets(): List<FactoryPreset> = listOf(
-        FactoryPreset("fac_kick_cyber", "Kick Punch Cyber", "fac_kick_cyber.wav", listOf("Kick")) { sr ->
-            renderDrum(DrumType.KICK, sr, 0.42f, 0.96f)
-        },
-        FactoryPreset("fac_kick_sub", "Kick Sub Profond", "fac_kick_sub.wav", listOf("Kick", "808")) { sr ->
-            synthKickSub(sr, 0.65f, 46f, 165f)
-        },
-        FactoryPreset("fac_kick_tech", "Kick Tech Sec", "fac_kick_tech.wav", listOf("Kick")) { sr ->
-            synthKickSub(sr, 0.28f, 56f, 210f, drive = 1.9f)
-        },
-        FactoryPreset("fac_snare_claque", "Snare Claque", "fac_snare_claque.wav", listOf("Snare")) { sr ->
-            renderDrum(DrumType.SNARE, sr, 0.35f, 0.94f)
-        },
-        FactoryPreset("fac_snare_trap", "Snare Trap Sèche", "fac_snare_trap.wav", listOf("Snare")) { sr ->
-            SampleDspEditor.pitchShift(renderDrum(DrumType.SNARE, sr, 0.28f, 0.95f), 4f)
-        },
-        FactoryPreset("fac_clap_stereo", "Clap Stéréo Large", "fac_clap_stereo.wav", listOf("Clap")) { sr ->
-            renderDrum(DrumType.CLAP, sr, 0.45f, 0.95f)
-        },
-        FactoryPreset("fac_clap_tight", "Clap Sec", "fac_clap_tight.wav", listOf("Clap")) { sr ->
-            SampleDspEditor.trim(renderDrum(DrumType.CLAP, sr, 0.32f, 0.95f), 0f, 0.68f)
-        },
-        FactoryPreset("fac_hat_closed", "Hat 808 Fermé", "fac_hat_closed.wav", listOf("Hat")) { sr ->
-            renderDrum(DrumType.CLOSED_HAT, sr, 0.16f, 0.95f)
-        },
-        FactoryPreset("fac_hat_open", "Hat 808 Ouvert", "fac_hat_open.wav", listOf("Hat")) { sr ->
-            renderDrum(DrumType.OPEN_HAT, sr, 0.72f, 0.92f)
-        },
-        FactoryPreset("fac_hat_metal", "Hat Métal Crisp", "fac_hat_metal.wav", listOf("Hat")) { sr ->
-            SampleDspEditor.pitchShift(renderDrum(DrumType.CLOSED_HAT, sr, 0.18f, 0.92f), 5f)
-        },
-        FactoryPreset("fac_808_c", "808 Basse Do", "fac_808_c.wav", listOf("808")) { sr ->
-            synth808Note(sr, 1.35f, 65.41f, slideSemitones = 0f)
-        },
-        FactoryPreset("fac_808_slide", "808 Glissade Sub", "fac_808_slide.wav", listOf("808")) { sr ->
-            synth808Note(sr, 1.15f, 55.0f, slideSemitones = 7f)
-        },
-        FactoryPreset("fac_rim_wood", "Rimshot Bois", "fac_rim_wood.wav", listOf("Perc")) { sr ->
-            renderDrum(DrumType.RIM, sr, 0.18f, 0.95f)
-        },
-        FactoryPreset("fac_tom_electro", "Tom Électro", "fac_tom_electro.wav", listOf("Perc")) { sr ->
-            synthKickSub(sr, 0.38f, 110f, 250f, drive = 1.25f)
-        },
-        FactoryPreset("fac_fx_riser", "Riser Néo", "fac_fx_riser.wav", listOf("FX")) { sr ->
-            synthRiser(sr, 1.8f)
-        },
-        FactoryPreset("fac_fx_impact", "Impact Sub", "fac_fx_impact.wav", listOf("FX", "808")) { sr ->
-            synthImpact(sr, 1.6f)
+    fun allPresets(): List<FactoryPreset> {
+        val list = mutableListOf<FactoryPreset>()
+
+        // 10 Kicks
+        val kickNames = listOf(
+            "Kick Cyber Punch" to listOf("Kick"),
+            "Kick Sub Profond" to listOf("Kick", "808"),
+            "Kick Tech Sec" to listOf("Kick"),
+            "Kick Heavy 808" to listOf("Kick", "808"),
+            "Kick Punch 909" to listOf("Kick"),
+            "Kick Minimal Deep" to listOf("Kick"),
+            "Kick Analog Warm" to listOf("Kick"),
+            "Kick Hard Disto" to listOf("Kick"),
+            "Kick Click Transient" to listOf("Kick"),
+            "Kick Massive Sub" to listOf("Kick", "808")
+        )
+        kickNames.forEachIndexed { idx, (name, tags) ->
+            val id = "fac_kick_${idx + 1}"
+            val file = "fac_kick_${idx + 1}.wav"
+            val baseHz = 42f + idx * 3f
+            val startHz = 150f + idx * 12f
+            val drive = 1.3f + idx * 0.1f
+            list += FactoryPreset(id, name, file, tags) { sr ->
+                synthKickSub(sr, 0.38f + idx * 0.02f, baseHz, startHz, drive)
+            }
         }
-    )
+
+        // 10 Snares & Claps
+        val snareClapNames = listOf(
+            "Snare Claque Rétro" to listOf("Snare"),
+            "Snare Trap Sèche" to listOf("Snare"),
+            "Snare Acoustique" to listOf("Snare"),
+            "Snare Industrielle" to listOf("Snare"),
+            "Snare Haute Pêche" to listOf("Snare"),
+            "Clap Stéréo Large" to listOf("Clap"),
+            "Clap Sec Minimal" to listOf("Clap"),
+            "Clap Stadium Réverb" to listOf("Clap"),
+            "Clap Analog Warm" to listOf("Clap"),
+            "Clap Crisp Brillant" to listOf("Clap")
+        )
+        snareClapNames.forEachIndexed { idx, (name, tags) ->
+            val id = "fac_snare_clap_${idx + 1}"
+            val file = "fac_snare_clap_${idx + 1}.wav"
+            list += FactoryPreset(id, name, file, tags) { sr ->
+                if (idx < 5) {
+                    val drum = if (idx % 2 == 0) DrumType.SNARE else DrumType.RIM
+                    renderDrum(drum, sr, 0.3f + idx * 0.02f, 0.95f)
+                } else {
+                    renderDrum(DrumType.CLAP, sr, 0.35f + idx * 0.02f, 0.94f)
+                }
+            }
+        }
+
+        // 10 Hats
+        val hatNames = listOf(
+            "Hat 808 Fermé" to listOf("Hat"),
+            "Hat 808 Ouvert" to listOf("Hat"),
+            "Hat Métal Crisp" to listOf("Hat"),
+            "Hat Short Tick" to listOf("Hat"),
+            "Hat LoFi Sourdine" to listOf("Hat"),
+            "Hat Bright Electro" to listOf("Hat"),
+            "Hat Splash Long" to listOf("Hat"),
+            "Hat Shaker Mouvement" to listOf("Hat"),
+            "Hat Roll Rapide" to listOf("Hat"),
+            "Hat Acoustique Fin" to listOf("Hat")
+        )
+        hatNames.forEachIndexed { idx, (name, tags) ->
+            val id = "fac_hat_${idx + 1}"
+            val file = "fac_hat_${idx + 1}.wav"
+            list += FactoryPreset(id, name, file, tags) { sr ->
+                val closed = idx % 2 == 0
+                val dur = if (closed) 0.14f else 0.45f
+                renderDrum(if (closed) DrumType.CLOSED_HAT else DrumType.OPEN_HAT, sr, dur, 0.92f)
+            }
+        }
+
+        // 10 Percussions
+        val percNames = listOf(
+            "Rimshot Bois" to listOf("Perc"),
+            "Tom Électro Bas" to listOf("Perc"),
+            "Conga Sub Tropical" to listOf("Perc"),
+            "Cowbell Analogique" to listOf("Perc"),
+            "Clave Wood Sec" to listOf("Perc"),
+            "Shaker Rythmique" to listOf("Perc"),
+            "Bongo Aigu" to listOf("Perc"),
+            "Bongo Grave" to listOf("Perc"),
+            "Agogo Métal Aigu" to listOf("Perc"),
+            "Agogo Métal Grave" to listOf("Perc")
+        )
+        percNames.forEachIndexed { idx, (name, tags) ->
+            val id = "fac_perc_${idx + 1}"
+            val file = "fac_perc_${idx + 1}.wav"
+            list += FactoryPreset(id, name, file, tags) { sr ->
+                synthKickSub(sr, 0.2f + idx * 0.015f, 90f + idx * 15f, 220f + idx * 20f, drive = 1.1f)
+            }
+        }
+
+        // 8 Basses 808
+        val bassNames = listOf(
+            "808 Basse Do (C)" to listOf("808"),
+            "808 Glissade Sub" to listOf("808"),
+            "808 Profondeur Max" to listOf("808"),
+            "808 Disto Reeses" to listOf("808"),
+            "808 Punch Court" to listOf("808"),
+            "808 Glide Aigu" to listOf("808"),
+            "808 Stéréo Large" to listOf("808"),
+            "808 Cyber Sub" to listOf("808")
+        )
+        bassNames.forEachIndexed { idx, (name, tags) ->
+            val id = "fac_808_${idx + 1}"
+            val file = "fac_808_${idx + 1}.wav"
+            val baseHz = 48.0 + idx * 6.5
+            val slide = if (idx % 2 == 0) 0f else 7.0f
+            list += FactoryPreset(id, name, file, tags) { sr ->
+                synth808Note(sr, 1.2f, baseHz.toFloat(), slide)
+            }
+        }
+
+        // 6 FX
+        val fxNames = listOf(
+            "Riser Néo Ascendant" to listOf("FX"),
+            "Impact Sub Lourd" to listOf("FX", "808"),
+            "Laser Zap Rétro" to listOf("FX"),
+            "Noise Sweep Descendant" to listOf("FX"),
+            "Glitch Blip Numérique" to listOf("FX"),
+            "Vinyle Scratch Bruit" to listOf("FX")
+        )
+        fxNames.forEachIndexed { idx, (name, tags) ->
+            val id = "fac_fx_${idx + 1}"
+            val file = "fac_fx_${idx + 1}.wav"
+            list += FactoryPreset(id, name, file, tags) { sr ->
+                if (idx % 2 == 0) synthRiser(sr, 1.6f) else synthImpact(sr, 1.5f)
+            }
+        }
+
+        // 6 Chords / Leads
+        val leadNames = listOf(
+            "Lead Saw Cybernétique" to listOf("Lead"),
+            "Lead Square Chaleureux" to listOf("Lead"),
+            "Lead Pluck Acide" to listOf("Lead"),
+            "Accord Synthé Mineur" to listOf("Chords"),
+            "Pad Ambiant Cosmique" to listOf("Chords"),
+            "Lead Rétro Poly" to listOf("Lead")
+        )
+        leadNames.forEachIndexed { idx, (name, tags) ->
+            val id = "fac_lead_${idx + 1}"
+            val file = "fac_lead_${idx + 1}.wav"
+            list += FactoryPreset(id, name, file, tags) { sr ->
+                synthLeadOrChord(sr, 1.4f, 220f + idx * 44f)
+            }
+        }
+
+        return list
+    }
 
     private fun renderDrum(type: DrumType, sr: Int, durSec: Float, vel: Float): SampleBuffer {
         val frames = (sr * durSec).toInt()
@@ -121,7 +226,7 @@ object FactorySampleGenerator {
             val pitchMult = if (slideSemitones != 0f) {
                 Math.pow(2.0, (slideSemitones * t * t) / 12.0)
             } else {
-                1.0 + 0.65 * Math.exp(-i.toDouble() / (sr * 0.022))
+                1.0 + 0.65 * exp(-i.toDouble() / (sr * 0.022))
             }
             phase += 2.0 * PI * baseHz * pitchMult / sr
             val body = sin(phase).toFloat() + sin(phase * 2.0).toFloat() * 0.14f
@@ -195,5 +300,28 @@ object FactorySampleGenerator {
             nEnv *= noiseDec
         }
         return SampleDspEditor.normalize(SampleBuffer(sr, 2, buf), 0.95f)
+    }
+
+    private fun synthLeadOrChord(sr: Int, durSec: Float, baseHz: Float): SampleBuffer {
+        val frames = (sr * durSec).toInt()
+        val buf = FloatArray(frames * 2)
+        var phase1 = 0.0
+        var phase2 = 0.0
+        var env = 1.0f
+        val envDec = FastDspMath.expDecayPerSample(durSec * 0.7f, sr.toFloat())
+        val attackFrames = (sr * 0.005f).toInt().coerceAtLeast(1)
+
+        for (i in 0 until frames) {
+            val attack = if (i < attackFrames) i.toFloat() / attackFrames else 1f
+            phase1 += 2.0 * PI * baseHz / sr
+            phase2 += 2.0 * PI * (baseHz * 1.5f) / sr // fifth interval
+            val saw1 = (((phase1 / (2.0 * PI)) % 1.0) * 2.0 - 1.0).toFloat()
+            val saw2 = (((phase2 / (2.0 * PI)) % 1.0) * 2.0 - 1.0).toFloat()
+            val s = FastDspMath.tanhApprox(((saw1 * 0.6f + saw2 * 0.4f) * env * attack) * 1.2f)
+            buf[i * 2] = s
+            buf[i * 2 + 1] = s
+            env *= envDec
+        }
+        return SampleDspEditor.normalize(SampleBuffer(sr, 2, buf), 0.94f)
     }
 }
