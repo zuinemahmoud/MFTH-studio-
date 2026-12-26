@@ -413,6 +413,7 @@ fun PulseForgeScreen(
                         onDeleteLane = viewModel::deleteAutomationLane,
                         onToggleEnabled = viewModel::toggleAutomationLaneEnabled,
                         onApplyCurvePreset = viewModel::applyAutomationCurvePreset,
+                        currentTickProvider = { telemetry.currentTick },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -672,6 +673,10 @@ fun PulseForgeScreen(
                 viewModel.adjustBpm(targetBpm - project.bpm)
             },
             onTriggerQuickAction = handleQuickAction,
+            onRunChainPreset = { preset ->
+                activeTab = PulseTab.AI
+                aiViewModel.runChainPreset(preset, project)
+            },
             onNavigateTab = { tabId ->
                 activeTab = when (tabId) {
                     "rack" -> PulseTab.RACK

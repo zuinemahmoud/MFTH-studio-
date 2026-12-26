@@ -94,6 +94,7 @@ fun AutomationScreen(
     onDeleteLane: (String) -> Unit,
     onToggleEnabled: (String, Boolean) -> Unit,
     onApplyCurvePreset: (targetParam: String, preset: AutoCurvePreset) -> Unit = { _, _ -> },
+    currentTickProvider: () -> Double = { telemetry.currentTick },
     modifier: Modifier = Modifier
 ) {
     val targets = remember(project.channels) {
@@ -359,7 +360,7 @@ fun AutomationScreen(
                 lane = lane,
                 loopTicks = loopTicks,
                 stepCount = project.activePattern.stepCount,
-                currentTick = telemetry.currentTick,
+                currentTickProvider = currentTickProvider,
                 selectedPointIdx = selectedPointIdx,
                 onSelectPoint = { selectedPointIdx = it },
                 onAddPoint = { tick, value ->
@@ -552,7 +553,7 @@ private fun AutomationCurveCanvas(
     lane: AutomationLane,
     loopTicks: Long,
     stepCount: Int,
-    currentTick: Double,
+    currentTickProvider: () -> Double,
     selectedPointIdx: Int,
     onSelectPoint: (Int) -> Unit,
     onAddPoint: (tick: Long, value: Float) -> Unit,
@@ -726,8 +727,9 @@ private fun AutomationCurveCanvas(
                 )
             }
 
-            // Real-time Playhead + Riding Value Dot
-            val playFrac = (((currentTick % loopTicks) + loopTicks) % loopTicks / loopTicks.toDouble()).toFloat()
+            // Real-time Playhead + Riding Value Dot (read strictly in draw phase)
+            val tickNow = currentTickProvider()
+            val playFrac = (((tickNow % loopTicks) + loopTicks) % loopTicks / loopTicks.toDouble()).toFloat()
             val playX = padX + playFrac * w
             drawLine(
                 color = CyberAmber.copy(alpha = 0.85f),
@@ -735,7 +737,7 @@ private fun AutomationCurveCanvas(
                 end = Offset(playX, padY + h),
                 strokeWidth = 2f
             )
-            val playVal = AutomationEvaluator.evaluateLane(lane, currentTick, loopTicks.toDouble())
+            val playVal = AutomationEvaluator.evaluateLane(lane, tickNow, loopTicks.toDouble())
             if (!playVal.isNaN()) {
                 val playY = padY + (1f - playVal) * h
                 drawCircle(color = CyberAmber, radius = 6.5f, center = Offset(playX, playY))

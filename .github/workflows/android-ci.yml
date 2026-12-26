@@ -71,9 +71,10 @@ jobs:
           # Installer platform-tools, build-tools 37.0.0 et platforms;android-37.0
           { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools"
 
-          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ]; then
+          if [ ! -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
             { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.0" \
-              || { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-37.0"
+              || { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-37.0" \
+              || { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37"
           fi
 
           if [ ! -d "$SDK_ROOT/build-tools/37.0.0" ]; then
@@ -85,6 +86,9 @@ jobs:
           if [ -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
             ln -s android-37.0 "$SDK_ROOT/platforms/android-37"
             echo "Lien symbolique créé : platforms/android-37 -> android-37.0"
+          elif [ -d "$SDK_ROOT/platforms/android-37" ] && [ ! -e "$SDK_ROOT/platforms/android-37.0" ]; then
+            ln -s android-37 "$SDK_ROOT/platforms/android-37.0"
+            echo "Lien symbolique créé : platforms/android-37.0 -> android-37"
           fi
 
           echo "Platforms disponibles :"
@@ -137,13 +141,27 @@ jobs:
       - name: Exécuter les tests unitaires et compiler l'APK Debug
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Publier l'APK Debug
+      - name: Résumé du build
+        if: success()
+        shell: bash
+        run: |
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          APK_SIZE="$(du -h "$APK_PATH" | cut -f1)"
+          {
+            echo "## PulseForge Debug APK prêt"
+            echo "- **Fichier :** \`app-debug.apk\` (**$APK_SIZE**)"
+            echo "- **Téléchargement direct :** ouvrez la section **Artifacts** ci-dessous et cliquez sur **PulseForge-debug-apk** (APK non zippé)."
+            echo "- **Tests unitaires :** exécutés avec succès."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier l'APK Debug (téléchargement direct)
         uses: actions/upload-artifact@v7
         with:
           name: PulseForge-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          archive: false
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
       - name: Publier le rapport de tests
         if: always()

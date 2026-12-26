@@ -23,6 +23,8 @@ enum class MixerConsolePreset(
     PUNCHY_DRUMS("punchy_drums", "Batterie Punchy", "Kick présent, snare claquante & comp bus"),
     WARM_BUS("warm_bus", "Bus Chaleureux", "Basses rondes, aigus soyeux & réverbe courte"),
     WIDE_STEREO("wide_stereo", "Stéréo Large", "Panoramique écarté sur hats/percs & délai"),
+    CLUB_SUB("club_sub", "Club & Sub", "Kick + sub boostés, hats propres & compression"),
+    VOCAL_CLEAR("vocal_clear", "Clarté & Espace", "Médiums aérés, faible masque & réverbe fine"),
     CLEAN_RESET("clean_reset", "Console Neutre", "EQ plat, gains propres & effets coupés")
 }
 
@@ -101,6 +103,24 @@ object StudioPresets {
             mixerPreset = MixerConsolePreset.WIDE_STEREO,
             includeFilterAutomation = true,
             includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_drill_dark",
+            label = "Drill Sombre",
+            subtitle = "142 BPM + Contretemps + Club & Sub + Fill",
+            stylePrompt = "Fais un beat drill sombre à 142 BPM avec contretemps snare",
+            mixerPreset = MixerConsolePreset.CLUB_SUB,
+            includeFilterAutomation = false,
+            includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_lofi_chill",
+            label = "Lo-Fi Chill",
+            subtitle = "82 BPM + Swing doux + Espace & Filtre",
+            stylePrompt = "Fais un beat lo-fi détendu à 82 BPM avec fort swing",
+            mixerPreset = MixerConsolePreset.VOCAL_CLEAR,
+            includeFilterAutomation = true,
+            includeFill = false
         )
     )
 
@@ -151,6 +171,32 @@ object StudioPresets {
                             sendDelay = if (isSnare) 0.18f else if (isHat) 0.12f else 0f,
                             sendReverb = if (isKick) 0f else 0.16f
                         )
+                        MixerConsolePreset.CLUB_SUB -> m.copy(
+                            gainDb = when {
+                                isKick -> 2.5f
+                                isSnare -> 1.0f
+                                isHat -> -2.0f
+                                else -> 0.5f
+                            },
+                            eqLowDb = if (isKick) 4.5f else if (isHat) -6.0f else 1.5f,
+                            eqMidDb = if (isSnare) 1.0f else -1.5f,
+                            eqHighDb = if (isHat) 2.0f else 0f,
+                            saturation = if (isKick) 0.24f else 0.05f,
+                            compEnabled = true,
+                            compThresholdDb = -15f,
+                            compRatio = 4.5f,
+                            sendReverb = if (isSnare) 0.12f else 0f
+                        )
+                        MixerConsolePreset.VOCAL_CLEAR -> m.copy(
+                            gainDb = if (isKick) -1.0f else -0.5f,
+                            eqLowDb = if (isHat) -5.0f else 0f,
+                            eqMidDb = -2.0f,
+                            eqHighDb = 2.0f,
+                            pan = if (isKick) 0f else panSpread * 0.25f,
+                            sendReverb = if (isSnare) 0.22f else if (isHat) 0.16f else 0.05f,
+                            sendDelay = if (isSnare) 0.10f else 0f,
+                            compEnabled = false
+                        )
                         MixerConsolePreset.CLEAN_RESET -> m.copy(
                             gainDb = 0f,
                             pan = 0f,
@@ -175,7 +221,9 @@ object StudioPresets {
                     MixerConsolePreset.PUNCHY_DRUMS -> fx.copy(reverbMix = 0.16f, delayMix = 0.10f)
                     MixerConsolePreset.WARM_BUS -> fx.copy(reverbMix = 0.26f, delayMix = 0.14f)
                     MixerConsolePreset.WIDE_STEREO -> fx.copy(reverbMix = 0.28f, delayMix = 0.24f)
-                    MixerConsolePreset.CLEAN_RESET -> fx.copy(reverbMix = 0f, delayMix = 0f)
+                    MixerConsolePreset.CLUB_SUB -> fx.copy(reverbMix = 0.12f, delayMix = 0.08f, compEnabled = true, compThresholdDb = -10f, compRatio = 3f)
+                    MixerConsolePreset.VOCAL_CLEAR -> fx.copy(reverbMix = 0.22f, delayMix = 0.14f, compEnabled = false)
+                    MixerConsolePreset.CLEAN_RESET -> fx.copy(reverbMix = 0f, delayMix = 0f, compEnabled = false)
                 }
             }
         )

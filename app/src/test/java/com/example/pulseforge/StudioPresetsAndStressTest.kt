@@ -58,7 +58,8 @@ class StudioPresetsAndStressTest {
     fun allAiChainPresetsGenerateValidSingleStepProposals() {
         val project = PulseForgeProject.createDefault()
 
-        assertTrue("Expected 5 chained AI presets", StudioPresets.aiChainPresets.size >= 5)
+        assertTrue("Expected 6 mixer presets", MixerConsolePreset.entries.size >= 6)
+        assertTrue("Expected 7 chained AI presets", StudioPresets.aiChainPresets.size >= 7)
         StudioPresets.aiChainPresets.forEach { preset ->
             val proposal = LocalAlgorithmicGenerator.generateChainWorkflow(preset, project)
             assertTrue("Commands non-empty for ${preset.id}", proposal.commands.isNotEmpty())
@@ -73,6 +74,18 @@ class StudioPresetsAndStressTest {
     }
 
     @Test
+    fun allSixStudioThemesRoundTripById() {
+        val entries = com.example.ui.theme.StudioThemePreset.entries
+        assertEquals("Expected 6 studio themes", 6, entries.size)
+        entries.forEach { theme ->
+            val parsed = com.example.ui.theme.StudioThemePreset.fromId(theme.id)
+            assertEquals(theme, parsed)
+            val palette = com.example.ui.theme.paletteForTheme(theme)
+            assertEquals(theme, palette.preset)
+        }
+    }
+
+    @Test
     fun localGeneratorHandlesAllExtendedStylesWithoutError() {
         val project = PulseForgeProject.createDefault()
         val prompts = listOf(
@@ -80,7 +93,9 @@ class StudioPresetsAndStressTest {
             "reggaeton dembow",
             "techno sombre 4/4",
             "boom bap old school",
-            "synthwave retro 80s"
+            "synthwave retro 80s",
+            "drill sombre contretemps",
+            "lo-fi detendu swing"
         )
         prompts.forEach { prompt ->
             val proposal = LocalAlgorithmicGenerator.generateFromPrompt(prompt, project)

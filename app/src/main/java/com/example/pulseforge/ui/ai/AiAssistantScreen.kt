@@ -185,15 +185,30 @@ fun AiAssistantScreen(
 ) {
     val palette = LocalStudioPalette.current
     var inputText by remember { mutableStateOf("") }
+    var ideaQuery by remember { mutableStateOf("") }
     var activeQaCategory by remember { mutableStateOf(AiIdeaCategory.ALL) }
 
-    val filteredAiActions = remember(activeQaCategory) {
+    val trimmedQuery = ideaQuery.trim()
+    val filteredAiActions = remember(activeQaCategory, trimmedQuery) {
         val aiOnly = QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }
-        when (activeQaCategory) {
+        val byCategory = when (activeQaCategory) {
             AiIdeaCategory.ALL -> aiOnly
             AiIdeaCategory.CHAINS -> emptyList()
             AiIdeaCategory.STYLES -> aiOnly.filter { it.id in STYLE_ACTION_IDS }
             AiIdeaCategory.MIX_FX -> aiOnly.filter { it.id !in STYLE_ACTION_IDS }
+        }
+        if (trimmedQuery.isEmpty()) byCategory
+        else byCategory.filter {
+            it.label.contains(trimmedQuery, ignoreCase = true) ||
+                it.aiPrompt.contains(trimmedQuery, ignoreCase = true)
+        }
+    }
+    val filteredChains = remember(trimmedQuery) {
+        if (trimmedQuery.isEmpty()) StudioPresets.aiChainPresets
+        else StudioPresets.aiChainPresets.filter {
+            it.label.contains(trimmedQuery, ignoreCase = true) ||
+                it.subtitle.contains(trimmedQuery, ignoreCase = true) ||
+                it.stylePrompt.contains(trimmedQuery, ignoreCase = true)
         }
     }
 
@@ -543,6 +558,41 @@ fun AiAssistantScreen(
                         )
                     }
 
+                    OutlinedTextField(
+                        value = ideaQuery,
+                        onValueChange = { ideaQuery = it },
+                        placeholder = {
+                            Text(
+                                "Filtrer (trap, raï, mix, drop…)",
+                                style = MaterialTheme.typography.labelSmall.copy(color = palette.textMuted)
+                            )
+                        },
+                        singleLine = true,
+                        trailingIcon = if (ideaQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { ideaQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Effacer le filtre",
+                                        tint = palette.textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.primary,
+                            unfocusedBorderColor = palette.borderSubtle,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary,
+                            focusedContainerColor = palette.background.copy(alpha = 0.6f),
+                            unfocusedContainerColor = palette.background.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_idea_search_input")
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -584,7 +634,7 @@ fun AiAssistantScreen(
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         if (activeQaCategory == AiIdeaCategory.CHAINS || activeQaCategory == AiIdeaCategory.ALL) {
-                            items(StudioPresets.aiChainPresets, key = { it.id }) { chain ->
+                            items(filteredChains, key = { it.id }) { chain ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

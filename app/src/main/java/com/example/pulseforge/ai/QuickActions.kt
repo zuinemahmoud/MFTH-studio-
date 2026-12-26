@@ -103,6 +103,8 @@ object QuickActionsRegistry {
         QuickActionDef("ai_arrange", "IA Arranger", QuickActionKind.AI, "Arrange une structure couplet/refrain en plaçant les clips sur la playlist"),
         QuickActionDef("ai_automix", "IA Auto-Mix", QuickActionKind.AI, "Équilibre les volumes et panoramiques des canaux batterie selon les crêtes"),
         QuickActionDef("ai_auto", "IA Automations", QuickActionKind.AI, "Ajoute des courbes d'automation expressives de filtre sur la mesure"),
+        QuickActionDef("ai_hat_roll", "IA Rolls Hats", QuickActionKind.AI, "Ajoute des roulements rapides de charlestons et ghost notes subtiles"),
+        QuickActionDef("ai_clean_groove", "IA Groove Épuré", QuickActionKind.AI, "Simplifie la batterie pour un groove minimaliste et percutant"),
         QuickActionDef("ai_sound", "IA Son", QuickActionKind.AI, "Conçois un patch synthé lead cyber brillant et punchy via set_synth_preset")
     )
 

@@ -61,6 +61,8 @@ import androidx.compose.ui.window.Dialog
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.ai.QuickActionKind
 import com.example.pulseforge.ai.QuickActionsRegistry
+import com.example.pulseforge.audio.AiChainPreset
+import com.example.pulseforge.audio.StudioPresets
 import com.example.ui.theme.LocalStudioPalette
 import com.example.ui.theme.StudioThemePreset
 import com.example.ui.theme.paletteForTheme
@@ -79,6 +81,7 @@ fun QuickAccessHubDialog(
     onSelectTheme: (StudioThemePreset) -> Unit,
     onSetBpmPreset: (Float) -> Unit,
     onTriggerQuickAction: (QuickActionDef) -> Unit,
+    onRunChainPreset: (AiChainPreset) -> Unit = {},
     onNavigateTab: (String) -> Unit,
     onOpenExport: () -> Unit,
     onOpenMidi: () -> Unit,
@@ -312,6 +315,42 @@ fun QuickAccessHubDialog(
                     }
                 }
 
+                // Chained AI recipes (1-click multi-step workflows)
+                SectionLabel("RECETTES IA CHAÎNÉES (1 UNDO)", Icons.Filled.AutoAwesome, palette.primary)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StudioPresets.aiChainPresets.forEach { chain ->
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(48.dp)
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.primary.copy(alpha = 0.14f))
+                                .border(1.dp, palette.primary.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    onRunChainPreset(chain)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 10.dp)
+                                .testTag("hub_chain_${chain.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "⛓ ${chain.label}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = palette.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                }
+
                 // Quick Navigation
                 SectionLabel("NAVIGATION RAPIDE", Icons.Filled.GridView, palette.primary)
                 FlowRow(
@@ -443,11 +482,12 @@ fun QuickHelpDialog(
     val palette = LocalStudioPalette.current
     val tips = listOf(
         "Appui court / long sur un pas" to "Appui court active ou coupe un pas. Appui long ouvre la vélocité (0-127) et la probabilité (0-100 %).",
-        "Barre Quick Actions" to "Personnalisez vos raccourcis favoris avec l’icône réglages : Humaniser, Fill, Coupure, IA Raï, Auto-Mix…",
-        "Bibliothèque 60 sons" to "Onglet Samples : 60 sons synthétisés en WAV (Kicks, Snares, Claps, Hats, Percs, 808, FX, Leads, Chords) + import WAV/MP3 & découpeur.",
-        "Thèmes & Accès rapide" to "Touchez l’éclair ⚡ dans la barre du haut pour changer de thème, régler le BPM en 1 tap ou accéder au Panic Audio.",
-        "Assistant IA multi-fournisseurs" to "Configurez vos clés gratuites dans Fournisseurs (chiffrées Keystore) ou utilisez immédiatement le secours algorithmique local.",
-        "Diagnostic audio" to "Touchez le vumètre en haut à droite pour tester le sinus 440 Hz, basculer Stable / Faible latence et suivre mémoire & charge DSP."
+        "Actions rapides contextuelles" to "Utilisez le bouton « Actions » à droite des onglets pour afficher des raccourcis dédiés à l'onglet actif (Rack, Mixeur, Auto, Partition, IA…).",
+        "Rack & Piano Roll en Canvas" to "Grille et tête de lecture dessinées en Canvas pour une fluidité optimale, avec bascule instantanée Piano Roll ↔ Portée.",
+        "Mixeur & Automations rapides" to "6 presets Mixeur en 1 tap (Punchy, Chaleureux, Stéréo Large, Club & Sub, Clarté, Neutre) et 5 courbes d'automation génératives.",
+        "6 Thèmes studio en direct" to "Touchez l’éclair ⚡ en haut pour passer entre Cyber Ambre, Synthwave, Acid Matrix, Titanium, Obsidian Rouge et Arctique.",
+        "Assistant IA & Recettes chaînées" to "Filtrez les idées par mot-clé ou lancez une recette chaînée (groove + basse + mix + filtre) annulable en 1 seul Undo.",
+        "Diagnostic & Test 5 min" to "Touchez le vumètre pour tester le sinus 440 Hz, choisir Stable / Faible latence et lancer le test de charge de 5 minutes."
     )
 
     Dialog(onDismissRequest = onDismiss) {
