@@ -21,6 +21,7 @@ import com.example.pulseforge.sequencer.SequencerViewModel
 import com.example.pulseforge.ui.PulseForgeScreen
 import com.example.ui.theme.PulseForgeTheme
 import com.example.ui.theme.StudioThemePreset
+import com.example.ui.theme.setActiveStudioPalette
 
 class MainActivity : ComponentActivity() {
     private val viewModel: SequencerViewModel by viewModels()
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val themePrefs = getSharedPreferences("pulseforge_theme", Context.MODE_PRIVATE)
         val initialTheme = StudioThemePreset.fromId(themePrefs.getString("preset_id", null))
+        setActiveStudioPalette(initialTheme)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -61,6 +63,7 @@ class MainActivity : ComponentActivity() {
                     masteringViewModel = masteringViewModel,
                     activeTheme = activeTheme,
                     onSelectTheme = { next ->
+                        setActiveStudioPalette(next)
                         activeTheme = next
                         themePrefs.edit().putString("preset_id", next.id).apply()
                     }

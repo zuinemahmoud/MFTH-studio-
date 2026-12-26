@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.pulseforge.audio.AiChainPreset
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.providers.CatalogProviderEntry
@@ -357,21 +358,21 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         sendPrompt(last, project, telemetry)
     }
 
-    fun clearChat() {
-        _pendingProposal.value = null
-        _messages.value = listOf(
-            AiChatMessage(
-                id = "welcome_${System.currentTimeMillis()}",
-                fromUser = false,
-                text = "Conversation réinitialisée. Décrivez votre prochain beat (raï, gnawa, reggaeton, techno, trap, boom bap, synthwave…).",
-                sourceBadge = "PulseForge IA"
-            )
+    fun runChainPreset(preset: AiChainPreset, project: PulseForgeProject) {
+        if (_isBusy.value) return
+        val proposal = LocalAlgorithmicGenerator.generateChainWorkflow(preset, project)
+        _pendingProposal.value = proposal
+        _lastUserPrompt.value = preset.stylePrompt
+        _messages.value = _messages.value + AiChatMessage(
+            id = "chain_u_${System.currentTimeMillis()}",
+            fromUser = true,
+            text = "Recette chaînée : ${preset.label} (${preset.subtitle})"
+        ) + AiChatMessage(
+            id = "chain_a_${System.currentTimeMillis()}",
+            fromUser = false,
+            text = "${proposal.resume} — ${proposal.actionSummaries.size} étapes prêtes à appliquer en un seul Undo.",
+            sourceBadge = proposal.sourceLabel
         )
-    }
-
-    fun regenerateLastPrompt(project: PulseForgeProject, telemetry: AudioTelemetrySnapshot?) {
-        val last = _lastUserPrompt.value ?: return
-        sendPrompt(last, project, telemetry)
     }
 
     /**

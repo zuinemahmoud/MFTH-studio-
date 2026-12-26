@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.RestartAlt
@@ -101,6 +102,7 @@ fun MixerScreen(
     onToggleSolo: (String) -> Unit,
     onAuditionChannel: (ChannelData) -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
+    onOpenContextualActions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val anySolo = project.channels.any { it.solo }
@@ -191,6 +193,36 @@ fun MixerScreen(
                     text = "BUS & MASTER FX",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = CyberAmber,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+
+            // Contextual Presets / Quick Actions button
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ElectricCyan.copy(alpha = 0.14f))
+                    .border(1.dp, ElectricCyan.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenContextualActions)
+                    .padding(horizontal = 10.dp)
+                    .testTag("mixer_contextual_actions_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = "Presets et actions rapides du mixeur",
+                    tint = ElectricCyan,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "Actions",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = ElectricCyan,
                         fontWeight = FontWeight.Bold
                     )
                 )

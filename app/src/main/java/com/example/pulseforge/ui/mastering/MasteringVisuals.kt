@@ -35,6 +35,7 @@ import com.example.pulseforge.mastering.SpectrumMetrics
 import com.example.pulseforge.mastering.StereoMetrics
 import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.ElectricCyanDim
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NeonCoral
 import com.example.ui.theme.NeonMint
@@ -264,8 +265,8 @@ fun SpectrogramCanvas(
                     for (c in 0 until cols) {
                         val v = vals.getOrElse(r * cols + c) { 0f }.coerceIn(0f, 1f)
                         val color = when {
-                            v < 0.35f -> lerp(VoidBlack, Color(0xFF004B63), v / 0.35f)
-                            v < 0.7f -> lerp(Color(0xFF004B63), ElectricCyan, (v - 0.35f) / 0.35f)
+                            v < 0.35f -> lerp(VoidBlack, ElectricCyanDim, v / 0.35f)
+                            v < 0.7f -> lerp(ElectricCyanDim, ElectricCyan, (v - 0.35f) / 0.35f)
                             else -> lerp(ElectricCyan, CyberAmber, (v - 0.7f) / 0.3f)
                         }
                         val y = size.height - (c + 1) * cellH

@@ -198,25 +198,6 @@ class PulseAudioEngine(
         commandQueue.enqueue(AudioCommandQueue.CMD_SET_BUFFER_MODE, a0 = if (stable) 1 else 0)
     }
 
-    fun panic() {
-        commandQueue.enqueue(AudioCommandQueue.CMD_PANIC)
-    }
-
-    fun setTestToneEnabled(enabled: Boolean) {
-        testToneActive = enabled
-        commandQueue.enqueue(AudioCommandQueue.CMD_SET_TEST_TONE, a0 = if (enabled) 1 else 0)
-    }
-
-    fun resetUnderruns() {
-        commandQueue.enqueue(AudioCommandQueue.CMD_RESET_UNDERRUNS)
-    }
-
-    fun setStableBufferMode(stable: Boolean) {
-        pendingStableMode = stable
-        stableBufferMode = stable
-        commandQueue.enqueue(AudioCommandQueue.CMD_SET_BUFFER_MODE, a0 = if (stable) 1 else 0)
-    }
-
     fun triggerDrum(drumType: DrumType, velocity: Float = 0.92f, channelVolume: Float = 0.9f, pan: Float = 0f) {
         val panQuantized = ((pan.coerceIn(-1f, 1f) + 1f) * 10000f).toInt()
         commandQueue.enqueue(

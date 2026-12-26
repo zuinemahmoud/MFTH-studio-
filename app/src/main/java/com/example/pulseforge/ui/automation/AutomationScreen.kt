@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
+import com.example.pulseforge.audio.AutoCurvePreset
 import com.example.pulseforge.audio.AutomationEvaluator
 import com.example.pulseforge.model.AutomationLane
 import com.example.pulseforge.model.AutomationLfoShape
@@ -92,6 +93,7 @@ fun AutomationScreen(
     onClearLane: (String) -> Unit,
     onDeleteLane: (String) -> Unit,
     onToggleEnabled: (String, Boolean) -> Unit,
+    onApplyCurvePreset: (targetParam: String, preset: AutoCurvePreset) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val targets = remember(project.channels) {
@@ -306,6 +308,49 @@ fun AutomationScreen(
                     onDeleteLane(selectedParam)
                 }) {
                     Icon(Icons.Filled.Delete, contentDescription = "Supprimer piste", tint = NeonCoral)
+                }
+            }
+
+            // 1-tap generative curve preset chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Courbes :",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = CyberAmber,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+                AutoCurvePreset.entries.forEach { preset ->
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .padding(vertical = 8.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(RackSurface)
+                            .border(1.dp, ElectricCyan.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                selectedPointIdx = -1
+                                onApplyCurvePreset(selectedParam, preset)
+                            }
+                            .padding(horizontal = 10.dp)
+                            .testTag("auto_curve_preset_${preset.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = preset.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = ElectricCyan,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
                 }
             }
 

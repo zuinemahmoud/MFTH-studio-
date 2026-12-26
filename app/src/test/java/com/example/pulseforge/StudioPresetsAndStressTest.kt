@@ -1,0 +1,91 @@
+package com.example.pulseforge
+
+import com.example.pulseforge.ai.LocalAlgorithmicGenerator
+import com.example.pulseforge.audio.AutoCurvePreset
+import com.example.pulseforge.audio.AutomationEvaluator
+import com.example.pulseforge.audio.MixerConsolePreset
+import com.example.pulseforge.audio.StudioPresets
+import com.example.pulseforge.commands.CommandManager
+import com.example.pulseforge.model.PulseForgeProject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StudioPresetsAndStressTest {
+
+    @Test
+    fun allMixerPresetsExecuteAndUndoCleanly() {
+        val initial = PulseForgeProject.createDefault()
+        val manager = CommandManager(initial)
+
+        MixerConsolePreset.entries.forEach { preset ->
+            val before = manager.project.value
+            val cmd = StudioPresets.buildMixerPresetCommand(before, preset)
+            manager.execute(cmd, recordUndo = true)
+            val after = manager.project.value
+            assertEquals("Channels count preserved for ${preset.id}", before.channels.size, after.channels.size)
+
+            manager.undo()
+            assertEquals("Undo restores state for ${preset.id}", before.masterFx, manager.project.value.masterFx)
+        }
+    }
+
+    @Test
+    fun allAutomationCurvePresetsProduceNormalizedPoints() {
+        val loopTicks = 384L
+        val manager = CommandManager(PulseForgeProject.createDefault())
+
+        AutoCurvePreset.entries.forEach { preset ->
+            val cmd = StudioPresets.buildAutomationCurveCommand(
+                targetParam = AutomationEvaluator.TARGET_MASTER_CUTOFF,
+                loopTicks = loopTicks,
+                preset = preset
+            )
+            manager.execute(cmd, recordUndo = true)
+            val lane = manager.project.value.automations
+                .firstOrNull { it.targetParam == AutomationEvaluator.TARGET_MASTER_CUTOFF }
+
+            assertTrue("Lane exists for ${preset.id}", lane != null && lane.enabled)
+            assertTrue("Points non-empty for ${preset.id}", lane!!.points.isNotEmpty())
+            assertTrue(
+                "All points inside [0..loopTicks] and [0..1] for ${preset.id}",
+                lane.points.all { it.tick in 0L..loopTicks && it.value in 0f..1f }
+            )
+        }
+    }
+
+    @Test
+    fun allAiChainPresetsGenerateValidSingleStepProposals() {
+        val project = PulseForgeProject.createDefault()
+
+        assertTrue("Expected 5 chained AI presets", StudioPresets.aiChainPresets.size >= 5)
+        StudioPresets.aiChainPresets.forEach { preset ->
+            val proposal = LocalAlgorithmicGenerator.generateChainWorkflow(preset, project)
+            assertTrue("Commands non-empty for ${preset.id}", proposal.commands.isNotEmpty())
+            assertTrue("Action summaries non-empty for ${preset.id}", proposal.actionSummaries.isNotEmpty())
+
+            val manager = CommandManager(project)
+            manager.execute(proposal.toCompositeCommand(), recordUndo = true)
+            assertTrue("Single undo available for ${preset.id}", manager.canUndo.value)
+            manager.undo()
+            assertEquals("Single undo restores BPM for ${preset.id}", project.bpm, manager.project.value.bpm, 0.01f)
+        }
+    }
+
+    @Test
+    fun localGeneratorHandlesAllExtendedStylesWithoutError() {
+        val project = PulseForgeProject.createDefault()
+        val prompts = listOf(
+            "gnawa chaabi groove",
+            "reggaeton dembow",
+            "techno sombre 4/4",
+            "boom bap old school",
+            "synthwave retro 80s"
+        )
+        prompts.forEach { prompt ->
+            val proposal = LocalAlgorithmicGenerator.generateFromPrompt(prompt, project)
+            assertTrue("Proposal for '$prompt' must have commands", proposal.commands.isNotEmpty())
+            assertTrue("Proposal for '$prompt' must have resume", proposal.resume.isNotBlank())
+        }
+    }
+}

@@ -4,9 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
+import com.example.pulseforge.audio.AutoCurvePreset
 import com.example.pulseforge.audio.MidiControllerManager
 import com.example.pulseforge.audio.MidiDeviceSummary
+import com.example.pulseforge.audio.MixerConsolePreset
 import com.example.pulseforge.audio.PulseAudioEngine
+import com.example.pulseforge.audio.StudioPresets
 import com.example.pulseforge.commands.ClearAutomationLaneCommand
 import com.example.pulseforge.commands.ClearPatternCommand
 import com.example.pulseforge.commands.CommandManager
@@ -45,6 +48,26 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+enum class StressTestVerdict(val label: String) {
+    IDLE("Inactif"),
+    RUNNING("Test en cours…"),
+    PASS("Réussi (0 décrochage, < 50 %)"),
+    WARN("À optimiser (charge > 50 % ou décrochages)")
+}
+
+data class StressTestState(
+    val isRunning: Boolean = false,
+    val elapsedSec: Int = 0,
+    val targetSec: Int = 300,
+    val avgCpuPct: Float = 0f,
+    val maxCpuPct: Float = 0f,
+    val startUnderruns: Int = 0,
+    val underrunsDuringTest: Int = 0,
+    val maxVoices: Int = 0,
+    val peakMemoryMb: Int = 0,
+    val verdict: StressTestVerdict = StressTestVerdict.IDLE
+)
 
 /**
  * Coordinates CommandManager, ProjectRepository autosave, and PulseAudioEngine.
@@ -98,8 +121,12 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     val midiConnectedName: StateFlow<String?> = midiManager.connectedName
     val midiLastEvent: StateFlow<String> = midiManager.lastEventText
 
+    private val _stressTest = MutableStateFlow(StressTestState())
+    val stressTest: StateFlow<StressTestState> = _stressTest.asStateFlow()
+
     private val audioPrefs = application.getSharedPreferences("pulseforge_audio", android.content.Context.MODE_PRIVATE)
     private var saveJob: Job? = null
+    private var stressJob: Job? = null
     private var tapTimestamps = ArrayDeque<Long>()
 
     init {
@@ -123,6 +150,7 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         super.onCleared()
         saveJob?.cancel()
+        stressJob?.cancel()
         midiManager.disconnect()
         val current = project.value
         repository.save(current)
@@ -195,25 +223,81 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         _telemetry.value = engine.readTelemetry()
     }
 
-    fun panicAudio() {
-        engine.panic()
-        _telemetry.value = engine.readTelemetry()
+    fun startStressTest(targetSeconds: Int = 300) {
+        stressJob?.cancel()
+        val startSnapshot = engine.readTelemetry()
+        val baselineUnderruns = startSnapshot.underrunCount
+        if (!engine.isPlaying) {
+            engine.play()
+        }
+        _stressTest.value = StressTestState(
+            isRunning = true,
+            elapsedSec = 0,
+            targetSec = targetSeconds,
+            startUnderruns = baselineUnderruns,
+            verdict = StressTestVerdict.RUNNING
+        )
+        stressJob = viewModelScope.launch {
+            var samples = 0
+            var cpuSum = 0.0
+            var maxCpu = 0f
+            var maxVoices = 0
+            var peakMem = 0
+            for (sec in 1..targetSeconds) {
+                delay(1000L)
+                val snap = engine.readTelemetry()
+                samples++
+                cpuSum += snap.cpuLoadPercent
+                if (snap.cpuLoadPercent > maxCpu) maxCpu = snap.cpuLoadPercent
+                if (snap.activeVoices > maxVoices) maxVoices = snap.activeVoices
+                if (snap.usedMemoryMb > peakMem) peakMem = snap.usedMemoryMb
+                val deltaUnderruns = (snap.underrunCount - baselineUnderruns).coerceAtLeast(0)
+                _stressTest.value = StressTestState(
+                    isRunning = true,
+                    elapsedSec = sec,
+                    targetSec = targetSeconds,
+                    avgCpuPct = (cpuSum / samples).toFloat(),
+                    maxCpuPct = maxCpu,
+                    startUnderruns = baselineUnderruns,
+                    underrunsDuringTest = deltaUnderruns,
+                    maxVoices = maxVoices,
+                    peakMemoryMb = peakMem,
+                    verdict = StressTestVerdict.RUNNING
+                )
+            }
+            val finalState = _stressTest.value
+            val passed = finalState.underrunsDuringTest == 0 && finalState.avgCpuPct < 50f
+            _stressTest.value = finalState.copy(
+                isRunning = false,
+                verdict = if (passed) StressTestVerdict.PASS else StressTestVerdict.WARN
+            )
+        }
     }
 
-    fun toggleTestTone() {
-        engine.setTestToneEnabled(!engine.testToneActive)
-        _telemetry.value = engine.readTelemetry()
+    fun stopStressTest() {
+        stressJob?.cancel()
+        stressJob = null
+        val cur = _stressTest.value
+        if (cur.isRunning) {
+            val passed = cur.underrunsDuringTest == 0 && cur.avgCpuPct < 50f
+            _stressTest.value = cur.copy(
+                isRunning = false,
+                verdict = if (cur.elapsedSec >= 5 && passed) StressTestVerdict.PASS
+                else if (cur.elapsedSec >= 5) StressTestVerdict.WARN
+                else StressTestVerdict.IDLE
+            )
+        }
     }
 
-    fun setStableBufferMode(stable: Boolean) {
-        audioPrefs.edit().putBoolean("stable_buffer_mode", stable).apply()
-        engine.setStableBufferMode(stable)
-        _telemetry.value = engine.readTelemetry()
+    fun applyMixerPreset(preset: MixerConsolePreset) {
+        execute(StudioPresets.buildMixerPresetCommand(project.value, preset), recordUndo = true)
     }
 
-    fun resetUnderruns() {
-        engine.resetUnderruns()
-        _telemetry.value = engine.readTelemetry()
+    fun applyAutomationCurvePreset(targetParam: String, preset: AutoCurvePreset) {
+        val loopTicks = (project.value.activePattern.stepCount * PulseForgeProject.TICKS_PER_STEP)
+            .toLong()
+            .coerceAtLeast(96L)
+        execute(StudioPresets.buildAutomationCurveCommand(targetParam, loopTicks, preset), recordUndo = true)
     }
 
     fun undo() {
@@ -391,6 +475,11 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     fun setLiveStutter(active: Boolean, divisionBeats: Float = 0.25f) {
         engine.liveFxState.stutterDivisionBeats = divisionBeats
         engine.liveFxState.stutterActive = active
+    }
+
+    fun toggleLiveStutter(divisionBeats: Float = 0.25f) {
+        engine.liveFxState.stutterDivisionBeats = divisionBeats
+        engine.liveFxState.stutterActive = !engine.liveFxState.stutterActive
     }
 
     fun setLiveTapeStop(active: Boolean) {

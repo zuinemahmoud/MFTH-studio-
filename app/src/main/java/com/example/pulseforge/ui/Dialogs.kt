@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +58,8 @@ import com.example.R
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.StepData
+import com.example.pulseforge.sequencer.StressTestState
+import com.example.pulseforge.sequencer.StressTestVerdict
 import com.example.ui.theme.ConsoleSlate
 import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.ElectricCyan
@@ -226,6 +229,9 @@ fun StepEditorDialog(
 @Composable
 fun AudioDiagnosticDialog(
     telemetry: AudioTelemetrySnapshot,
+    stressTest: StressTestState = StressTestState(),
+    onStartStressTest: () -> Unit = {},
+    onStopStressTest: () -> Unit = {},
     onToggleTestTone: () -> Unit = {},
     onSelectStableMode: (Boolean) -> Unit = {},
     onResetUnderruns: () -> Unit = {},
@@ -387,6 +393,104 @@ fun AudioDiagnosticDialog(
                 DiagRow(stringResource(R.string.diag_voices), "${telemetry.activeVoices} / 64", palette.primary)
                 DiagRow("Mémoire JVM", "${telemetry.usedMemoryMb} / ${telemetry.maxMemoryMb} Mo", palette.textPrimary)
                 DiagRow(stringResource(R.string.diag_uptime), uptimeStr, palette.textPrimary)
+
+                // 5-Minute Stress Test Card
+                val stressColor = when (stressTest.verdict) {
+                    StressTestVerdict.PASS -> palette.positive
+                    StressTestVerdict.WARN -> palette.danger
+                    StressTestVerdict.RUNNING -> palette.secondary
+                    StressTestVerdict.IDLE -> palette.textSecondary
+                }
+                val elapsedFmt = "%02d:%02d".format(stressTest.elapsedSec / 60, stressTest.elapsedSec % 60)
+                val targetFmt = "%02d:%02d".format(stressTest.targetSec / 60, stressTest.targetSec % 60)
+                val stressProgress = if (stressTest.targetSec > 0) {
+                    (stressTest.elapsedSec.toFloat() / stressTest.targetSec.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.surface)
+                        .border(1.dp, stressColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Test de charge 5 min",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        Text(
+                            text = "$elapsedFmt / $targetFmt",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = stressColor,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { stressProgress },
+                        color = stressColor,
+                        trackColor = palette.background,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                    )
+                    Text(
+                        text = stressTest.verdict.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = stressColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    if (stressTest.elapsedSec > 0 || stressTest.isRunning) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Moy %.1f%% · Max %.1f%%".format(stressTest.avgCpuPct, stressTest.maxCpuPct),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = palette.textSecondary,
+                                    fontFamily = JetBrainsMonoFontFamily
+                                )
+                            )
+                            Text(
+                                text = "ΔXRun ${stressTest.underrunsDuringTest} · V ${stressTest.maxVoices} · ${stressTest.peakMemoryMb} Mo",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = palette.textSecondary,
+                                    fontFamily = JetBrainsMonoFontFamily
+                                )
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { if (stressTest.isRunning) onStopStressTest() else onStartStressTest() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (stressTest.isRunning) palette.danger else palette.primary,
+                            contentColor = palette.background
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("diag_stress_test_button")
+                    ) {
+                        Text(
+                            text = if (stressTest.isRunning) "Arrêter le test 5 min" else "Démarrer le test 5 min",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
 
                 // Test sinus & recovery controls
                 Row(

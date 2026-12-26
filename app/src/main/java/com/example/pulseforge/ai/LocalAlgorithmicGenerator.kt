@@ -1,5 +1,8 @@
 package com.example.pulseforge.ai
 
+import com.example.pulseforge.audio.AiChainPreset
+import com.example.pulseforge.audio.AutoCurvePreset
+import com.example.pulseforge.audio.StudioPresets
 import com.example.pulseforge.commands.AddDrumFillCommand
 import com.example.pulseforge.commands.AddNotesBatchCommand
 import com.example.pulseforge.commands.DropCutCommand
@@ -117,206 +120,6 @@ object LocalAlgorithmicGenerator {
                 ohat = listOf(14),
                 rim = listOf(3, 7, 11, 15)
             )
-            low.contains("gnawa") || low.contains("chaabi") || low.contains("chaâbi") -> styleBeat(
-                label = "Secours local : Groove Gnawa / Chaâbi (116 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 116f,
-                swing = 0.20f,
-                kick = listOf(0, 3, 6, 8, 12, 14),
-                snare = listOf(4, 11, 13),
-                clap = listOf(2, 6, 10, 14),
-                chat = listOf(0, 2, 3, 5, 6, 8, 10, 11, 13, 14),
-                ohat = listOf(6, 14),
-                rim = listOf(1, 5, 9, 13),
-                bassNotes = listOf(
-                    NoteEvent(33, 0, 48, 116),
-                    NoteEvent(36, 72, 24, 104),
-                    NoteEvent(38, 144, 48, 110),
-                    NoteEvent(33, 240, 48, 114),
-                    NoteEvent(40, 312, 24, 98)
-                )
-            )
-            low.contains("reggaeton") || low.contains("dembow") -> styleBeat(
-                label = "Secours local : Dembow Reggaeton (96 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 96f,
-                swing = 0.08f,
-                kick = listOf(0, 4, 8, 12),
-                snare = listOf(3, 6, 11, 14),
-                clap = listOf(3, 11),
-                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
-                ohat = listOf(14),
-                rim = listOf(6, 14),
-                bassNotes = listOf(
-                    NoteEvent(36, 0, 72, 116),
-                    NoteEvent(36, 96, 48, 104),
-                    NoteEvent(41, 192, 72, 110),
-                    NoteEvent(39, 288, 72, 108)
-                )
-            )
-            low.contains("techno") -> styleBeat(
-                label = "Secours local : Beat Techno (132 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 132f,
-                swing = 0.03f,
-                kick = listOf(0, 4, 8, 12),
-                snare = listOf(12),
-                clap = listOf(4, 12),
-                chat = listOf(2, 6, 10, 14, 15),
-                ohat = listOf(2, 6, 10, 14),
-                rim = listOf(7, 13),
-                bassNotes = listOf(
-                    NoteEvent(33, 24, 24, 106),
-                    NoteEvent(33, 72, 24, 108),
-                    NoteEvent(33, 168, 24, 110),
-                    NoteEvent(33, 264, 24, 108),
-                    NoteEvent(33, 336, 24, 112)
-                )
-            )
-            low.contains("boom bap") || low.contains("boombap") -> styleBeat(
-                label = "Secours local : Beat Boom Bap (90 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 90f,
-                swing = 0.24f,
-                kick = listOf(0, 7, 10, 15),
-                snare = listOf(4, 12),
-                clap = listOf(4, 12),
-                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
-                ohat = listOf(6),
-                rim = listOf(11),
-                bassNotes = listOf(
-                    NoteEvent(38, 0, 72, 108),
-                    NoteEvent(41, 144, 48, 100),
-                    NoteEvent(43, 240, 48, 106),
-                    NoteEvent(38, 312, 48, 98)
-                )
-            )
-            low.contains("synthwave") || low.contains("80s") || low.contains("retro") -> styleBeat(
-                label = "Secours local : Groove Synthwave (118 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 118f,
-                swing = 0.06f,
-                kick = listOf(0, 4, 8, 12),
-                snare = listOf(4, 12),
-                clap = listOf(4, 12),
-                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
-                ohat = listOf(2, 10, 14),
-                rim = listOf(15),
-                bassNotes = (0 until 16).map { i ->
-                    val note = when {
-                        i < 4 -> 33
-                        i < 8 -> 36
-                        i < 12 -> 38
-                        else -> 40
-                    }
-                    NoteEvent(note, i * 24L, 20L, if (i % 2 == 0) 110 else 88)
-                }
-            )
-            low.contains("gnawa") || low.contains("chaabi") || low.contains("chaâbi") -> styleBeat(
-                label = "Secours local : Groove Gnawa / Chaâbi (116 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 116f,
-                swing = 0.20f,
-                kick = listOf(0, 3, 6, 8, 12, 14),
-                snare = listOf(4, 11, 13),
-                clap = listOf(2, 6, 10, 14),
-                chat = listOf(0, 2, 3, 5, 6, 8, 10, 11, 13, 14),
-                ohat = listOf(6, 14),
-                rim = listOf(1, 5, 9, 13),
-                bassNotes = listOf(
-                    NoteEvent(33, 0, 48, 116),
-                    NoteEvent(36, 72, 24, 104),
-                    NoteEvent(38, 144, 48, 110),
-                    NoteEvent(33, 240, 48, 114),
-                    NoteEvent(40, 312, 24, 98)
-                )
-            )
-            low.contains("reggaeton") || low.contains("dembow") -> styleBeat(
-                label = "Secours local : Dembow Reggaeton (96 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 96f,
-                swing = 0.08f,
-                kick = listOf(0, 4, 8, 12),
-                snare = listOf(3, 6, 11, 14),
-                clap = listOf(3, 11),
-                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
-                ohat = listOf(14),
-                rim = listOf(6, 14),
-                bassNotes = listOf(
-                    NoteEvent(36, 0, 72, 116),
-                    NoteEvent(36, 96, 48, 104),
-                    NoteEvent(41, 192, 72, 110),
-                    NoteEvent(39, 288, 72, 108)
-                )
-            )
-            low.contains("techno") -> styleBeat(
-                label = "Secours local : Beat Techno (132 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 132f,
-                swing = 0.03f,
-                kick = listOf(0, 4, 8, 12),
-                snare = listOf(12),
-                clap = listOf(4, 12),
-                chat = listOf(2, 6, 10, 14, 15),
-                ohat = listOf(2, 6, 10, 14),
-                rim = listOf(7, 13),
-                bassNotes = listOf(
-                    NoteEvent(33, 24, 24, 106),
-                    NoteEvent(33, 72, 24, 108),
-                    NoteEvent(33, 168, 24, 110),
-                    NoteEvent(33, 264, 24, 108),
-                    NoteEvent(33, 336, 24, 112)
-                )
-            )
-            low.contains("boom bap") || low.contains("boombap") -> styleBeat(
-                label = "Secours local : Beat Boom Bap (90 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 90f,
-                swing = 0.24f,
-                kick = listOf(0, 7, 10, 15),
-                snare = listOf(4, 12),
-                clap = listOf(4, 12),
-                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
-                ohat = listOf(6),
-                rim = listOf(11),
-                bassNotes = listOf(
-                    NoteEvent(38, 0, 72, 108),
-                    NoteEvent(41, 144, 48, 100),
-                    NoteEvent(43, 240, 48, 106),
-                    NoteEvent(38, 312, 48, 98)
-                )
-            )
-            low.contains("synthwave") || low.contains("80s") || low.contains("retro") -> styleBeat(
-                label = "Secours local : Groove Synthwave (118 BPM)",
-                pid = pid,
-                stepsCount = stepsCount,
-                bpm = 118f,
-                swing = 0.06f,
-                kick = listOf(0, 4, 8, 12),
-                snare = listOf(4, 12),
-                clap = listOf(4, 12),
-                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
-                ohat = listOf(2, 10, 14),
-                rim = listOf(15),
-                bassNotes = (0 until 16).map { i ->
-                    val note = when {
-                        i < 4 -> 33
-                        i < 8 -> 36
-                        i < 12 -> 38
-                        else -> 40
-                    }
-                    NoteEvent(note, i * 24L, 20L, if (i % 2 == 0) 110 else 88)
-                }
-            )
             low.contains("lo-fi") || low.contains("lofi") -> styleBeat(
                 label = "Secours local : Groove Lo-Fi (82 BPM)",
                 pid = pid,
@@ -422,6 +225,52 @@ object LocalAlgorithmicGenerator {
             commands = cmds,
             actionSummaries = summaries,
             sourceLabel = "Secours algorithmique local",
+            usedLocalFallback = true
+        )
+    }
+
+    /**
+     * Generates a complete multi-step workflow (style beat + bass + mixer preset +
+     * optional filter automation & drum fill) bundled into one single Undo step.
+     */
+    fun generateChainWorkflow(
+        preset: AiChainPreset,
+        project: PulseForgeProject
+    ): ParsedAiProposal {
+        val base = generateFromPrompt(preset.stylePrompt, project)
+        val pid = project.activePatternId
+        val loopTicks = (project.activePattern.stepCount * PulseForgeProject.TICKS_PER_STEP).toLong().coerceAtLeast(384L)
+
+        val commands = mutableListOf<PulseCommand>()
+        val summaries = mutableListOf<String>()
+
+        commands.addAll(base.commands)
+        summaries.addAll(base.actionSummaries)
+
+        commands.add(StudioPresets.buildMixerPresetCommand(project, preset.mixerPreset))
+        summaries.add("Mixeur → Preset « ${preset.mixerPreset.label} »")
+
+        if (preset.includeFilterAutomation) {
+            commands.add(
+                StudioPresets.buildAutomationCurveCommand(
+                    targetParam = "mix.master.cutoff",
+                    loopTicks = loopTicks,
+                    preset = AutoCurvePreset.DROP_FILTER
+                )
+            )
+            summaries.add("Automation filtre Build + Drop ajoutée")
+        }
+
+        if (preset.includeFill) {
+            commands.add(AddDrumFillCommand(pid))
+            summaries.add("Fill batterie fin de mesure ajouté")
+        }
+
+        return ParsedAiProposal(
+            resume = "Recette chaînée : ${preset.label}",
+            commands = commands,
+            actionSummaries = summaries,
+            sourceLabel = "Recette chaînée · 1 seul Undo",
             usedLocalFallback = true
         )
     }

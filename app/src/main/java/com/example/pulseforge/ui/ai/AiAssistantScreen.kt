@@ -69,11 +69,14 @@ import com.example.pulseforge.ai.ParsedAiProposal
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.ai.QuickActionKind
 import com.example.pulseforge.ai.QuickActionsRegistry
+import com.example.pulseforge.audio.AiChainPreset
+import com.example.pulseforge.audio.StudioPresets
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioPalette
 
 private enum class AiIdeaCategory(val label: String) {
     ALL("Tous"),
+    CHAINS("Chaînes"),
     STYLES("Styles"),
     MIX_FX("Mix & FX")
 }
@@ -177,6 +180,7 @@ fun AiAssistantScreen(
     onRegenerateLast: () -> Unit = {},
     onClearChat: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
+    onRunChainPreset: (AiChainPreset) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -187,6 +191,7 @@ fun AiAssistantScreen(
         val aiOnly = QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }
         when (activeQaCategory) {
             AiIdeaCategory.ALL -> aiOnly
+            AiIdeaCategory.CHAINS -> emptyList()
             AiIdeaCategory.STYLES -> aiOnly.filter { it.id in STYLE_ACTION_IDS }
             AiIdeaCategory.MIX_FX -> aiOnly.filter { it.id !in STYLE_ACTION_IDS }
         }
@@ -578,6 +583,48 @@ fun AiAssistantScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        if (activeQaCategory == AiIdeaCategory.CHAINS || activeQaCategory == AiIdeaCategory.ALL) {
+                            items(StudioPresets.aiChainPresets, key = { it.id }) { chain ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .minimumInteractiveComponentSize()
+                                        .height(52.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.secondary.copy(alpha = 0.14f))
+                                        .border(1.dp, palette.secondary.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                        .clickable(enabled = !isBusy) { onRunChainPreset(chain) }
+                                        .padding(horizontal = 10.dp)
+                                        .testTag("ai_chain_${chain.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "⛓ ${chain.label}",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = palette.secondary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        )
+                                        Text(
+                                            text = chain.subtitle,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                color = palette.textSecondary,
+                                                fontSize = 10.sp
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.Bolt,
+                                        contentDescription = "Lancer la recette",
+                                        tint = palette.secondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
                         items(filteredAiActions, key = { it.id }) { qa ->
                             Row(
                                 modifier = Modifier

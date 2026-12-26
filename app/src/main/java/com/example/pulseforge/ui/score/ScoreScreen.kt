@@ -10,17 +10,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,35 +36,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.model.NoteEvent
 import com.example.pulseforge.model.PulseForgeProject
-import com.example.ui.theme.ConsoleSlate
-import com.example.ui.theme.CyberAmber
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.NeonMint
-import com.example.ui.theme.RackBorder
-import com.example.ui.theme.RackBorderSubtle
-import com.example.ui.theme.RackSurface
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.LocalStudioPalette
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
+private enum class ScoreViewMode(val label: String) {
+    PIANO_ROLL("Piano Roll"),
+    STAFF("Portée")
+}
+
+private val NOTE_NAMES = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+private val BLACK_KEYS = setOf(1, 3, 6, 8, 10)
+
 /**
- * Synchronized grand staff score viewer & simple tap editor (treble + bass clefs).
- * Directly reads and mutates activePattern.channelNotes via the unified command layer.
+ * Dual-mode ultra-fluid Canvas Piano Roll + Grand Staff score editor.
+ * Reads playback tick exclusively inside the DrawScope lambda so the playhead
+ * glides smoothly without recomposing the screen.
  */
 @Composable
 fun ScoreScreen(
@@ -71,16 +75,20 @@ fun ScoreScreen(
     telemetry: AudioTelemetrySnapshot,
     onSetChannelNotes: (channelId: String, notes: List<NoteEvent>) -> Unit,
     onOpenExport: () -> Unit,
+    currentTickProvider: () -> Double = { telemetry.currentTick },
+    onOpenContextualActions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     val pattern = project.activePattern
     val noteChannelIds = remember(project.channels, pattern.channelNotes) {
-        (pattern.channelNotes.keys + listOf("melody")).distinct()
+        (pattern.channelNotes.keys + listOf("melody", "bass")).distinct()
     }
     var selectedChannelId by remember(noteChannelIds) {
         mutableStateOf(noteChannelIds.first())
     }
-    var noteDurationTicks by remember { mutableLongStateOf(96L) } // quarter note default
+    var noteDurationTicks by remember { mutableLongStateOf(48L) } // 1/8 note default
+    var viewMode by remember { mutableStateOf(ScoreViewMode.PIANO_ROLL) }
 
     val notes = pattern.channelNotes[selectedChannelId].orEmpty()
     val loopTicks = (pattern.stepCount * PulseForgeProject.TICKS_PER_STEP).toLong().coerceAtLeast(384L)
@@ -96,7 +104,7 @@ fun ScoreScreen(
     fun midiToStaffStep(midi: Int): Int {
         val octave = (midi / 12) - 1
         val pc = ((midi % 12) + 12) % 12
-        return octave * 7 + (midiToDiatonic[pc] ?: 0) - (4 * 7) // 0 = C4
+        return octave * 7 + (midiToDiatonic[pc] ?: 0) - (4 * 7)
     }
 
     val whiteScale = intArrayOf(0, 2, 4, 5, 7, 9, 11)
@@ -117,186 +125,436 @@ fun ScoreScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(10.dp))
-                .background(ConsoleSlate)
-                .border(1.dp, RackBorder, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .background(palette.console)
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(Icons.Filled.MusicNote, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(18.dp))
-            Text(
-                text = "PARTITION · ${project.timeSignature.numerator}/${project.timeSignature.denominator}",
-                style = MaterialTheme.typography.labelLarge.copy(color = ElectricCyan, fontWeight = FontWeight.Bold)
-            )
-            Row(
-                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                noteChannelIds.forEach { chId ->
-                    val sel = chId == selectedChannelId
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (sel) CyberAmber.copy(alpha = 0.22f) else RackSurface)
-                            .border(1.dp, if (sel) CyberAmber else RackBorderSubtle, RoundedCornerShape(6.dp))
-                            .clickable { selectedChannelId = chId }
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(chId, style = MaterialTheme.typography.labelSmall.copy(color = if (sel) CyberAmber else TextSecondary, fontWeight = FontWeight.Bold))
-                    }
+            Icon(Icons.Filled.MusicNote, contentDescription = null, tint = palette.primary, modifier = Modifier.size(18.dp))
+
+            // Mode toggle: Piano Roll vs Grand Staff
+            ScoreViewMode.entries.forEach { mode ->
+                val active = viewMode == mode
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (active) palette.primary.copy(alpha = 0.22f) else palette.surface)
+                        .border(1.dp, if (active) palette.primary else palette.borderSubtle, RoundedCornerShape(6.dp))
+                        .clickable { viewMode = mode }
+                        .padding(horizontal = 10.dp)
+                        .testTag("score_mode_${mode.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (mode == ScoreViewMode.PIANO_ROLL) Icons.Filled.GridView else Icons.Filled.MusicNote,
+                        contentDescription = mode.label,
+                        tint = if (active) palette.primary else palette.textSecondary,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (active) palette.primary else palette.textSecondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
                 }
             }
 
-            listOf("Blanche" to 192L, "Noire" to 96L, "Croche" to 48L).forEach { (label, dur) ->
+            // Channel pills
+            noteChannelIds.forEach { chId ->
+                val sel = chId == selectedChannelId
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (sel) palette.secondary.copy(alpha = 0.22f) else palette.surface)
+                        .border(1.dp, if (sel) palette.secondary else palette.borderSubtle, RoundedCornerShape(6.dp))
+                        .clickable { selectedChannelId = chId }
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        chId,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (sel) palette.secondary else palette.textSecondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+            }
+
+            // Duration pills
+            listOf("1/2" to 192L, "1/4" to 96L, "1/8" to 48L, "1/16" to 24L).forEach { (label, dur) ->
                 val sel = noteDurationTicks == dur
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
-                        .height(34.dp)
+                        .height(48.dp)
+                        .padding(vertical = 6.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(if (sel) NeonMint.copy(alpha = 0.2f) else RackSurface)
-                        .border(1.dp, if (sel) NeonMint else RackBorderSubtle, RoundedCornerShape(6.dp))
+                        .background(if (sel) palette.positive.copy(alpha = 0.2f) else palette.surface)
+                        .border(1.dp, if (sel) palette.positive else palette.borderSubtle, RoundedCornerShape(6.dp))
                         .clickable { noteDurationTicks = dur }
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(label, style = MaterialTheme.typography.labelSmall.copy(color = if (sel) NeonMint else TextSecondary, fontSize = 10.sp))
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (sel) palette.positive else palette.textSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
                 }
             }
 
+            // Contextual Quick Actions
             Row(
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
-                    .height(36.dp)
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(ElectricCyan.copy(alpha = 0.16f))
-                    .border(1.dp, ElectricCyan, RoundedCornerShape(7.dp))
+                    .background(palette.secondary.copy(alpha = 0.16f))
+                    .border(1.dp, palette.secondary.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
+                    .clickable(onClick = onOpenContextualActions)
+                    .padding(horizontal = 8.dp)
+                    .testTag("score_contextual_actions_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(Icons.Filled.Bolt, contentDescription = "Actions rapides Partition", tint = palette.secondary, modifier = Modifier.size(14.dp))
+                Text("Actions", style = MaterialTheme.typography.labelSmall.copy(color = palette.secondary, fontWeight = FontWeight.Bold))
+            }
+
+            // Clear notes
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(7.dp))
+                    .clickable { onSetChannelNotes(selectedChannelId, emptyList()) }
+                    .padding(horizontal = 8.dp)
+                    .testTag("score_clear_notes_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.DeleteSweep, contentDescription = "Effacer notes", tint = palette.danger, modifier = Modifier.size(16.dp))
+            }
+
+            // Export MusicXML
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.primary.copy(alpha = 0.16f))
+                    .border(1.dp, palette.primary, RoundedCornerShape(7.dp))
                     .clickable(onClick = onOpenExport)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(Icons.Filled.Download, contentDescription = "Export MusicXML", tint = ElectricCyan, modifier = Modifier.size(14.dp))
-                Text("MusicXML", style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan, fontWeight = FontWeight.Bold))
+                Icon(Icons.Filled.Download, contentDescription = "Export MusicXML", tint = palette.primary, modifier = Modifier.size(14.dp))
+                Text("MusicXML", style = MaterialTheme.typography.labelSmall.copy(color = palette.primary, fontWeight = FontWeight.Bold))
             }
         }
 
-        // Grand Staff Canvas (Treble + Bass)
+        // Main Canvas area
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(VoidBlack)
-                .border(1.dp, RackBorder, RoundedCornerShape(10.dp))
+                .background(palette.background)
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
         ) {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(selectedChannelId, notes, loopTicks, noteDurationTicks) {
-                        detectTapGestures { offset ->
-                            val padL = 70f
-                            val padR = 24f
-                            val w = (size.width - padL - padR).coerceAtLeast(1f)
-                            val midY = size.height * 0.5f
-                            val lineGap = (size.height / 18f).coerceIn(14f, 26f)
-                            val halfStep = lineGap * 0.5f
-
-                            val tNorm = ((offset.x - padL) / w).coerceIn(0f, 1f)
-                            val snappedTick = ((tNorm * loopTicks) / 48f).roundToLong() * 48L
-                            val stepFromC4 = ((midY - offset.y) / halfStep).roundToInt().coerceIn(-12, 12)
-                            val targetMidi = staffStepToMidi(stepFromC4)
-
-                            val existing = notes.firstOrNull {
-                                kotlin.math.abs(it.startTick - snappedTick) <= 24L && kotlin.math.abs(it.midiNote - targetMidi) <= 1
-                            }
-                            val nextNotes = if (existing != null) {
-                                notes - existing
-                            } else {
-                                notes + NoteEvent(
-                                    midiNote = targetMidi,
-                                    startTick = snappedTick.coerceIn(0L, loopTicks - 48L),
-                                    durationTicks = noteDurationTicks,
-                                    velocity = 104
-                                )
-                            }
-                            onSetChannelNotes(selectedChannelId, nextNotes)
+            if (viewMode == ScoreViewMode.PIANO_ROLL) {
+                PianoRollCanvas(
+                    notes = notes,
+                    stepCount = pattern.stepCount,
+                    loopTicks = loopTicks,
+                    noteDurationTicks = noteDurationTicks,
+                    currentTickProvider = currentTickProvider,
+                    onToggleNote = { midi, startTick ->
+                        val existing = notes.firstOrNull {
+                            it.midiNote == midi && kotlin.math.abs(it.startTick - startTick) < 24L
                         }
+                        val nextNotes = if (existing != null) {
+                            notes - existing
+                        } else {
+                            notes + NoteEvent(
+                                midiNote = midi,
+                                startTick = startTick.coerceIn(0L, (loopTicks - noteDurationTicks).coerceAtLeast(0L)),
+                                durationTicks = noteDurationTicks,
+                                velocity = 108
+                            )
+                        }
+                        onSetChannelNotes(selectedChannelId, nextNotes)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(selectedChannelId, notes, loopTicks, noteDurationTicks) {
+                            detectTapGestures { offset ->
+                                val padL = 70f
+                                val padR = 24f
+                                val w = (size.width - padL - padR).coerceAtLeast(1f)
+                                val midY = size.height * 0.5f
+                                val lineGap = (size.height / 18f).coerceIn(14f, 26f)
+                                val halfStep = lineGap * 0.5f
+
+                                val tNorm = ((offset.x - padL) / w).coerceIn(0f, 1f)
+                                val snappedTick = ((tNorm * loopTicks) / 48f).roundToLong() * 48L
+                                val stepFromC4 = ((midY - offset.y) / halfStep).roundToInt().coerceIn(-12, 12)
+                                val targetMidi = staffStepToMidi(stepFromC4)
+
+                                val existing = notes.firstOrNull {
+                                    kotlin.math.abs(it.startTick - snappedTick) <= 24L && kotlin.math.abs(it.midiNote - targetMidi) <= 1
+                                }
+                                val nextNotes = if (existing != null) {
+                                    notes - existing
+                                } else {
+                                    notes + NoteEvent(
+                                        midiNote = targetMidi,
+                                        startTick = snappedTick.coerceIn(0L, loopTicks - 48L),
+                                        durationTicks = noteDurationTicks,
+                                        velocity = 104
+                                    )
+                                }
+                                onSetChannelNotes(selectedChannelId, nextNotes)
+                            }
+                        }
+                        .testTag("score_staff_canvas")
+                ) {
+                    val padL = 70f
+                    val padR = 24f
+                    val w = (size.width - padL - padR).coerceAtLeast(1f)
+                    val midY = size.height * 0.5f
+                    val lineGap = (size.height / 18f).coerceIn(14f, 26f)
+                    val halfStep = lineGap * 0.5f
+
+                    for (step in intArrayOf(2, 4, 6, 8, 10)) {
+                        val y = midY - step * halfStep
+                        drawLine(palette.border.copy(alpha = 0.9f), Offset(20f, y), Offset(size.width - padR, y), strokeWidth = 1.6f)
                     }
-                    .testTag("score_staff_canvas")
-            ) {
-                val padL = 70f
-                val padR = 24f
-                val w = (size.width - padL - padR).coerceAtLeast(1f)
-                val midY = size.height * 0.5f
-                val lineGap = (size.height / 18f).coerceIn(14f, 26f)
-                val halfStep = lineGap * 0.5f
-
-                // Treble staff lines (E4..F5 -> steps +2, +4, +6, +8, +10 from C4)
-                for (step in intArrayOf(2, 4, 6, 8, 10)) {
-                    val y = midY - step * halfStep
-                    drawLine(RackBorder.copy(alpha = 0.9f), Offset(20f, y), Offset(size.width - padR, y), strokeWidth = 1.6f)
-                }
-                // Bass staff lines (G2..A3 -> steps -10, -8, -6, -4, -2 from C4)
-                for (step in intArrayOf(-10, -8, -6, -4, -2)) {
-                    val y = midY - step * halfStep
-                    drawLine(RackBorder.copy(alpha = 0.9f), Offset(20f, y), Offset(size.width - padR, y), strokeWidth = 1.6f)
-                }
-
-                // Vertical barlines
-                val bars = (pattern.stepCount / 16).coerceAtLeast(1)
-                for (b in 0..bars) {
-                    val x = padL + (b.toFloat() / bars.toFloat()) * w
-                    drawLine(ElectricCyan.copy(alpha = 0.35f), Offset(x, midY - 10 * halfStep), Offset(x, midY + 10 * halfStep), strokeWidth = 2f)
-                }
-
-                // Notes
-                notes.forEach { n ->
-                    val step = midiToStaffStep(n.midiNote)
-                    val x = padL + (n.startTick.toFloat() / loopTicks.toFloat()) * w
-                    val y = midY - step * halfStep
-                    val noteColor = if (step >= 0) ElectricCyan else CyberAmber
-
-                    // Ledger line for Middle C4
-                    if (step == 0) {
-                        drawLine(TextSecondary, Offset(x - 14f, y), Offset(x + 14f, y), strokeWidth = 1.5f)
+                    for (step in intArrayOf(-10, -8, -6, -4, -2)) {
+                        val y = midY - step * halfStep
+                        drawLine(palette.border.copy(alpha = 0.9f), Offset(20f, y), Offset(size.width - padR, y), strokeWidth = 1.6f)
                     }
 
-                    // Notehead oval
-                    drawOval(
-                        color = noteColor,
-                        topLeft = Offset(x - 9f, y - 6.5f),
-                        size = Size(18f, 13f)
-                    )
-                    // Stem
-                    val stemDir = if (step >= 6) 1f else -1f
-                    val stemX = if (stemDir < 0) x + 8.5f else x - 8.5f
-                    drawLine(
-                        color = noteColor,
-                        start = Offset(stemX, y),
-                        end = Offset(stemX, y + stemDir * lineGap * 2.2f),
-                        strokeWidth = 2.2f
-                    )
+                    val bars = (pattern.stepCount / 16).coerceAtLeast(1)
+                    for (b in 0..bars) {
+                        val x = padL + (b.toFloat() / bars.toFloat()) * w
+                        drawLine(palette.primary.copy(alpha = 0.35f), Offset(x, midY - 10 * halfStep), Offset(x, midY + 10 * halfStep), strokeWidth = 2f)
+                    }
+
+                    notes.forEach { n ->
+                        val step = midiToStaffStep(n.midiNote)
+                        val x = padL + (n.startTick.toFloat() / loopTicks.toFloat()) * w
+                        val y = midY - step * halfStep
+                        val noteColor = if (step >= 0) palette.primary else palette.secondary
+                        if (step == 0) {
+                            drawLine(palette.textSecondary, Offset(x - 14f, y), Offset(x + 14f, y), strokeWidth = 1.5f)
+                        }
+                        drawOval(
+                            color = noteColor,
+                            topLeft = Offset(x - 9f, y - 6.5f),
+                            size = Size(18f, 13f)
+                        )
+                        val stemDir = if (step >= 6) 1f else -1f
+                        val stemX = if (stemDir < 0) x + 8.5f else x - 8.5f
+                        drawLine(
+                            color = noteColor,
+                            start = Offset(stemX, y),
+                            end = Offset(stemX, y + stemDir * lineGap * 2.2f),
+                            strokeWidth = 2.2f
+                        )
+                    }
+
+                    // Draw-phase playhead
+                    val tick = currentTickProvider()
+                    val playFrac = (((tick % loopTicks) + loopTicks) % loopTicks / loopTicks.toDouble()).toFloat()
+                    val playX = padL + playFrac * w
+                    drawLine(palette.secondary, Offset(playX, midY - 11 * halfStep), Offset(playX, midY + 11 * halfStep), strokeWidth = 2.5f)
                 }
 
-                // Synchronized Playhead
-                val playFrac = (((telemetry.currentTick % loopTicks) + loopTicks) % loopTicks / loopTicks.toDouble()).toFloat()
-                val playX = padL + playFrac * w
-                drawLine(CyberAmber, Offset(playX, midY - 11 * halfStep), Offset(playX, midY + 11 * halfStep), strokeWidth = 2.5f)
+                Text("𝄞", fontSize = 36.sp, color = palette.primary, modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp, bottom = 78.dp))
+                Text("𝄢", fontSize = 32.sp, color = palette.secondary, modifier = Modifier.align(Alignment.CenterStart).padding(start = 26.dp, top = 80.dp))
             }
 
-            // Clef indicators on left margin
-            Text("𝄞", fontSize = 36.sp, color = ElectricCyan, modifier = Modifier.align(Alignment.CenterStart).padding(start = 24.dp, bottom = 78.dp))
-            Text("𝄢", fontSize = 32.sp, color = CyberAmber, modifier = Modifier.align(Alignment.CenterStart).padding(start = 26.dp, top = 80.dp))
             Text(
-                text = "Touchez la portée pour ajouter / supprimer une note · ${notes.size} note(s)",
-                style = MaterialTheme.typography.labelSmall.copy(color = TextMuted, fontSize = 10.sp),
+                text = "${if (viewMode == ScoreViewMode.PIANO_ROLL) "Piano Roll Canvas" else "Portée"} · ${notes.size} note(s) · Touchez pour ajouter/retirer",
+                style = MaterialTheme.typography.labelSmall.copy(color = palette.textMuted, fontSize = 10.sp),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(6.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun PianoRollCanvas(
+    notes: List<NoteEvent>,
+    stepCount: Int,
+    loopTicks: Long,
+    noteDurationTicks: Long,
+    currentTickProvider: () -> Double,
+    onToggleNote: (midi: Int, startTick: Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalStudioPalette.current
+    val textMeasurer = rememberTextMeasurer()
+    val minMidi = 36 // C2
+    val maxMidi = 72 // C5
+    val rowCount = maxMidi - minMidi + 1
+    val keyColWidthDp = 44.dp
+    val labelStyle = remember(palette.textMuted) {
+        TextStyle(color = palette.textMuted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+    }
+
+    Canvas(
+        modifier = modifier
+            .pointerInput(notes, stepCount, loopTicks, noteDurationTicks) {
+                detectTapGestures { offset ->
+                    val keyW = keyColWidthDp.toPx()
+                    if (offset.x < keyW) return@detectTapGestures
+                    val gridW = (size.width - keyW).coerceAtLeast(1f)
+                    val rowH = size.height / rowCount.toFloat()
+                    val rowIdx = (offset.y / rowH).toInt().coerceIn(0, rowCount - 1)
+                    val midi = maxMidi - rowIdx
+                    val stepW = gridW / stepCount.toFloat()
+                    val stepIdx = ((offset.x - keyW) / stepW).toInt().coerceIn(0, stepCount - 1)
+                    val startTick = stepIdx.toLong() * PulseForgeProject.TICKS_PER_STEP.toLong()
+                    onToggleNote(midi, startTick)
+                }
+            }
+            .testTag("piano_roll_canvas")
+    ) {
+        val keyW = keyColWidthDp.toPx()
+        val gridW = (size.width - keyW).coerceAtLeast(1f)
+        val rowH = size.height / rowCount.toFloat()
+        val stepW = gridW / stepCount.toFloat()
+        val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        val stroke = Stroke(width = 1.dp.toPx())
+
+        // Draw rows & piano keys
+        for (r in 0 until rowCount) {
+            val midi = maxMidi - r
+            val pc = ((midi % 12) + 12) % 12
+            val isBlack = pc in BLACK_KEYS
+            val isC = pc == 0
+            val y = r * rowH
+
+            // Row background
+            drawRect(
+                color = when {
+                    isC -> palette.primary.copy(alpha = 0.08f)
+                    isBlack -> palette.background
+                    else -> palette.stepOdd.copy(alpha = 0.72f)
+                },
+                topLeft = Offset(keyW, y),
+                size = Size(gridW, rowH)
+            )
+            // Horizontal row separator
+            drawLine(
+                color = if (isC) palette.primary.copy(alpha = 0.35f) else palette.borderSubtle.copy(alpha = 0.6f),
+                start = Offset(0f, y + rowH),
+                end = Offset(size.width, y + rowH),
+                strokeWidth = if (isC) 1.4f else 0.7f
+            )
+
+            // Piano key rectangle on left
+            drawRect(
+                color = if (isBlack) palette.console else palette.surfaceElevated,
+                topLeft = Offset(0f, y),
+                size = Size(keyW - 1f, rowH)
+            )
+            if (isC || rowH >= 14f && pc in intArrayOf(0, 4, 7)) {
+                val oct = (midi / 12) - 1
+                val measured = textMeasurer.measure("${NOTE_NAMES[pc]}$oct", labelStyle)
+                if (measured.size.height <= rowH + 2f) {
+                    drawText(
+                        measured,
+                        topLeft = Offset(6f, y + (rowH - measured.size.height) * 0.5f)
+                    )
+                }
+            }
+        }
+
+        // Vertical beat/bar grid lines
+        for (s in 0..stepCount) {
+            val x = keyW + s * stepW
+            val isBar = s % 16 == 0
+            val isBeat = s % 4 == 0
+            drawLine(
+                color = when {
+                    isBar -> palette.primary.copy(alpha = 0.55f)
+                    isBeat -> palette.border
+                    else -> palette.borderSubtle.copy(alpha = 0.45f)
+                },
+                start = Offset(x, 0f),
+                end = Offset(x, size.height),
+                strokeWidth = if (isBar) 1.8f else if (isBeat) 1.1f else 0.6f
+            )
+        }
+
+        // Draw notes
+        notes.forEach { n ->
+            if (n.midiNote in minMidi..maxMidi) {
+                val r = maxMidi - n.midiNote
+                val y = r * rowH + 1.dp.toPx()
+                val x = keyW + (n.startTick.toFloat() / loopTicks.toFloat()) * gridW
+                val w = ((n.durationTicks.toFloat() / loopTicks.toFloat()) * gridW).coerceAtLeast(stepW * 0.7f)
+                val h = (rowH - 2.dp.toPx()).coerceAtLeast(4f)
+                val velAlpha = (0.45f + (n.velocity / 127f) * 0.55f).coerceIn(0.45f, 1f)
+                val fill = if (n.midiNote >= 60) palette.primary else palette.secondary
+                drawRoundRect(
+                    color = fill.copy(alpha = velAlpha),
+                    topLeft = Offset(x, y),
+                    size = Size(w, h),
+                    cornerRadius = corner
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.55f),
+                    topLeft = Offset(x, y),
+                    size = Size(w, h),
+                    cornerRadius = corner,
+                    style = stroke
+                )
+            }
+        }
+
+        // Draw-phase playhead (zero recomposition!)
+        val tick = currentTickProvider()
+        val playFrac = (((tick % loopTicks) + loopTicks) % loopTicks / loopTicks.toDouble()).toFloat()
+        val playX = keyW + playFrac * gridW
+        drawLine(
+            color = palette.secondary,
+            start = Offset(playX, 0f),
+            end = Offset(playX, size.height),
+            strokeWidth = 2.6f
+        )
+        drawRect(
+            color = palette.secondary.copy(alpha = 0.14f),
+            topLeft = Offset((playX - stepW * 0.1f).coerceAtLeast(keyW), 0f),
+            size = Size(stepW * 0.25f, size.height)
+        )
     }
 }

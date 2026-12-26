@@ -55,6 +55,11 @@ import com.example.R
 import com.example.pulseforge.ai.AiAndProvidersViewModel
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.ai.QuickActionKind
+import com.example.pulseforge.ai.QuickActionsRegistry
+import com.example.pulseforge.audio.AutoCurvePreset
+import com.example.pulseforge.audio.AutomationEvaluator
+import com.example.pulseforge.audio.MixerConsolePreset
+import com.example.pulseforge.audio.StudioPresets
 import com.example.pulseforge.commands.AddNotesBatchCommand
 import com.example.pulseforge.commands.CompositeCommand
 import com.example.pulseforge.commands.SetChannelMutedExplicitCommand
@@ -129,6 +134,7 @@ fun PulseForgeScreen(
     val pinnedQuickIds by aiViewModel.pinnedQuickActionIds.collectAsStateWithLifecycle()
     val statusBanner by aiViewModel.statusBanner.collectAsStateWithLifecycle()
     val lastUserPrompt by aiViewModel.lastUserPrompt.collectAsStateWithLifecycle()
+    val stressTest by viewModel.stressTest.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(PulseTab.RACK) }
     var editingStep by remember { mutableStateOf<StepEditTarget?>(null) }
@@ -139,6 +145,7 @@ fun PulseForgeScreen(
     var showMidiDialog by remember { mutableStateOf(false) }
     var showQuickHub by remember { mutableStateOf(false) }
     var showQuickHelp by remember { mutableStateOf(false) }
+    var showContextualActions by remember { mutableStateOf(false) }
     var phaseNotice by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
 
     BackHandler(enabled = activeTab != PulseTab.RACK) {
@@ -275,6 +282,34 @@ fun PulseForgeScreen(
                         )
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.primary.copy(alpha = 0.14f))
+                        .border(1.dp, palette.primary.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                        .clickable { showContextualActions = true }
+                        .padding(horizontal = 12.dp)
+                        .testTag("tab_contextual_actions_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = "Actions rapides contextuelles",
+                        tint = palette.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Actions",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = palette.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
             }
 
             when (activeTab) {
@@ -301,6 +336,9 @@ fun PulseForgeScreen(
                         onMasterVolumeChange = { viewModel.setMasterVolume(it) },
                         onStepCountChange = viewModel::setPatternStepCount,
                         onClearPattern = viewModel::clearActivePattern,
+                        currentStepProvider = { telemetry.currentStep },
+                        isPlayingProvider = { telemetry.isPlaying },
+                        onOpenContextualActions = { showContextualActions = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -324,6 +362,7 @@ fun PulseForgeScreen(
                         onToggleSolo = viewModel::toggleChannelSolo,
                         onAuditionChannel = { viewModel.auditionChannel(it) },
                         onMasterVolumeChange = { viewModel.setMasterVolume(it) },
+                        onOpenContextualActions = { showContextualActions = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -373,6 +412,7 @@ fun PulseForgeScreen(
                         onClearLane = viewModel::clearAutomationLane,
                         onDeleteLane = viewModel::deleteAutomationLane,
                         onToggleEnabled = viewModel::toggleAutomationLaneEnabled,
+                        onApplyCurvePreset = viewModel::applyAutomationCurvePreset,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -436,6 +476,8 @@ fun PulseForgeScreen(
                             )
                         },
                         onOpenExport = { showExportDialog = true },
+                        currentTickProvider = { telemetry.currentTick },
+                        onOpenContextualActions = { showContextualActions = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -497,6 +539,7 @@ fun PulseForgeScreen(
                         onToggleMeters = aiViewModel::setIncludeMeters,
                         onOpenProviders = { activeTab = PulseTab.PROVIDERS },
                         onTriggerQuickAction = handleQuickAction,
+                        onRunChainPreset = { preset -> aiViewModel.runChainPreset(preset, project) },
                         canRegenerate = lastUserPrompt != null,
                         onRegenerateLast = { aiViewModel.regenerateLastPrompt(project, telemetry) },
                         onClearChat = aiViewModel::clearChat,
@@ -570,6 +613,9 @@ fun PulseForgeScreen(
     if (showDiagnostic) {
         AudioDiagnosticDialog(
             telemetry = telemetry,
+            stressTest = stressTest,
+            onStartStressTest = { viewModel.startStressTest(300) },
+            onStopStressTest = viewModel::stopStressTest,
             onToggleTestTone = viewModel::toggleTestTone,
             onSelectStableMode = viewModel::setStableBufferMode,
             onResetUnderruns = viewModel::resetUnderruns,
@@ -659,6 +705,40 @@ fun PulseForgeScreen(
         )
     }
 
+    if (showContextualActions) {
+        val actions = remember(activeTab, project) {
+            buildContextualActionsForTab(
+                tab = activeTab,
+                onTriggerQuickActionId = { id ->
+                    QuickActionsRegistry.allActions.firstOrNull { it.id == id }?.let(handleQuickAction)
+                },
+                onApplyMixerPreset = viewModel::applyMixerPreset,
+                onApplyAutoPreset = { preset ->
+                    viewModel.applyAutomationCurvePreset(AutomationEvaluator.TARGET_MASTER_CUTOFF, preset)
+                },
+                onRunChainPreset = { preset ->
+                    activeTab = PulseTab.AI
+                    aiViewModel.runChainPreset(preset, project)
+                },
+                onNavigateTab = { activeTab = it },
+                onPanicAudio = viewModel::panicAudio,
+                onToggleStutter = { viewModel.toggleLiveStutter() },
+                onOpenMidi = {
+                    viewModel.refreshMidiDevices()
+                    showMidiDialog = true
+                },
+                onOpenExport = { showExportDialog = true },
+                onOpenDiagnostic = { showDiagnostic = true },
+                onOpenHelp = { showQuickHelp = true }
+            )
+        }
+        ContextualQuickActionsDialog(
+            tabTitle = activeTab.label,
+            actions = actions,
+            onDismiss = { showContextualActions = false }
+        )
+    }
+
     phaseNotice?.let { (title, message, isAi) ->
         PhaseInfoDialog(
             title = title,
@@ -667,4 +747,136 @@ fun PulseForgeScreen(
             onDismiss = { phaseNotice = null }
         )
     }
+}
+
+private fun buildContextualActionsForTab(
+    tab: PulseTab,
+    onTriggerQuickActionId: (String) -> Unit,
+    onApplyMixerPreset: (MixerConsolePreset) -> Unit,
+    onApplyAutoPreset: (AutoCurvePreset) -> Unit,
+    onRunChainPreset: (com.example.pulseforge.audio.AiChainPreset) -> Unit,
+    onNavigateTab: (PulseTab) -> Unit,
+    onPanicAudio: () -> Unit,
+    onToggleStutter: () -> Unit,
+    onOpenMidi: () -> Unit,
+    onOpenExport: () -> Unit,
+    onOpenDiagnostic: () -> Unit,
+    onOpenHelp: () -> Unit
+): List<ContextualActionItem> = when (tab) {
+    PulseTab.RACK -> listOf(
+        ContextualActionItem("rack_humanize", "Humaniser le groove", "Micro-variations naturelles de vélocité") {
+            onTriggerQuickActionId("humanize")
+        },
+        ContextualActionItem("rack_fill", "Ajouter un fill", "Relance rythmique en fin de mesure", accentSecondary = true) {
+            onTriggerQuickActionId("fill_local")
+        },
+        ContextualActionItem("rack_drop_cut", "Coupure avant drop", "Nettoie le dernier temps pour créer l'impact") {
+            onTriggerQuickActionId("drop_cut")
+        },
+        ContextualActionItem("rack_reverse", "Inverser le pattern", "Symétrie rythmique instantanée") {
+            onTriggerQuickActionId("reverse")
+        },
+        ContextualActionItem("rack_rand_vel", "Vélocités aléatoires", "Dynamique vivante sur tous les pas", accentSecondary = true) {
+            onTriggerQuickActionId("rand_vel")
+        }
+    )
+
+    PulseTab.MIXER -> MixerConsolePreset.entries.mapIndexed { idx, preset ->
+        ContextualActionItem(
+            id = "mixer_${preset.id}",
+            label = preset.label,
+            subtitle = preset.description,
+            accentSecondary = idx % 2 == 1,
+            onExecute = { onApplyMixerPreset(preset) }
+        )
+    }
+
+    PulseTab.SAMPLES -> listOf(
+        ContextualActionItem("samples_ai_sound", "Concevoir un son IA", "Génère un preset synthé lead brillant", accentSecondary = true) {
+            onTriggerQuickActionId("ai_sound")
+        },
+        ContextualActionItem("samples_to_rack", "Retour au Rack", "Programmer les samples dans le séquenceur") {
+            onNavigateTab(PulseTab.RACK)
+        },
+        ContextualActionItem("samples_export", "Exporter audio / projet", "WAV, MIDI ou archive complète") {
+            onOpenExport()
+        }
+    )
+
+    PulseTab.AUTO -> AutoCurvePreset.entries.mapIndexed { idx, preset ->
+        ContextualActionItem(
+            id = "auto_${preset.id}",
+            label = "${preset.label} (Filtre Master)",
+            subtitle = preset.description,
+            accentSecondary = idx % 2 == 1,
+            onExecute = { onApplyAutoPreset(preset) }
+        )
+    }
+
+    PulseTab.LIVE -> listOf(
+        ContextualActionItem("live_panic", "Panic audio", "Coupe immédiatement toutes les voix actives", accentSecondary = true) {
+            onPanicAudio()
+        },
+        ContextualActionItem("live_stutter", "Activer / couper Stutter", "Bascule la répétition rythmique live") {
+            onToggleStutter()
+        },
+        ContextualActionItem("live_midi", "Contrôleur MIDI", "Connecter un clavier ou pad USB/Bluetooth") {
+            onOpenMidi()
+        },
+        ContextualActionItem("live_diag", "Diagnostic audio & 5 min", "Ouvrir la télémétrie temps réel") {
+            onOpenDiagnostic()
+        }
+    )
+
+    PulseTab.SCORE -> listOf(
+        ContextualActionItem("score_up1", "Transposer +1 demi-ton", "Monte toutes les notes du pattern") {
+            onTriggerQuickActionId("trans_up")
+        },
+        ContextualActionItem("score_down1", "Transposer -1 demi-ton", "Descend toutes les notes du pattern") {
+            onTriggerQuickActionId("trans_down")
+        },
+        ContextualActionItem("score_oct_up", "Transposer +1 octave", "Éclaircit la ligne mélodique", accentSecondary = true) {
+            onTriggerQuickActionId("oct_up")
+        },
+        ContextualActionItem("score_oct_down", "Transposer -1 octave", "Épaissit dans le grave") {
+            onTriggerQuickActionId("oct_down")
+        },
+        ContextualActionItem("score_quantize", "Quantifier sur la grille", "Aligne proprement les débuts de notes") {
+            onTriggerQuickActionId("quantize")
+        },
+        ContextualActionItem("score_strum", "Effet Strum", "Décale légèrement les accords façon guitare", accentSecondary = true) {
+            onTriggerQuickActionId("strum")
+        }
+    )
+
+    PulseTab.MASTERING -> listOf(
+        ContextualActionItem("mast_mixer", "Ouvrir le Mixeur", "Ajuster gains, EQ et bus d'envoi") {
+            onNavigateTab(PulseTab.MIXER)
+        },
+        ContextualActionItem("mast_export", "Exporter le master", "Générer le fichier WAV ou MIDI", accentSecondary = true) {
+            onOpenExport()
+        },
+        ContextualActionItem("mast_diag", "Diagnostic & test 5 min", "Vérifier charge CPU et 0 décrochage") {
+            onOpenDiagnostic()
+        }
+    )
+
+    PulseTab.AI -> StudioPresets.aiChainPresets.mapIndexed { idx, chain ->
+        ContextualActionItem(
+            id = "ai_ctx_${chain.id}",
+            label = "Chaîne · ${chain.label}",
+            subtitle = chain.subtitle,
+            accentSecondary = idx % 2 == 1,
+            onExecute = { onRunChainPreset(chain) }
+        )
+    }
+
+    PulseTab.PROVIDERS -> listOf(
+        ContextualActionItem("prov_help", "Aide rapide", "Guide d'utilisation des fournisseurs IA") {
+            onOpenHelp()
+        },
+        ContextualActionItem("prov_ai", "Ouvrir l'Assistant IA", "Tester une chaîne ou un prompt musical", accentSecondary = true) {
+            onNavigateTab(PulseTab.AI)
+        }
+    )
 }

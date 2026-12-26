@@ -8,6 +8,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -56,23 +58,23 @@ data class StudioPalette(
 
 private val CyberPalette = StudioPalette(
     preset = StudioThemePreset.CYBER_AMBER,
-    background = VoidBlack,
-    console = ConsoleSlate,
-    surface = RackSurface,
-    surfaceElevated = RackSurfaceElevated,
-    border = RackBorder,
-    borderSubtle = RackBorderSubtle,
-    primary = ElectricCyan,
-    primaryDim = ElectricCyanDim,
-    secondary = CyberAmber,
-    secondaryDim = CyberAmberDim,
-    positive = NeonMint,
-    danger = NeonCoral,
-    textPrimary = TextPrimary,
-    textSecondary = TextSecondary,
-    textMuted = TextMuted,
-    stepEven = StepInactiveEven,
-    stepOdd = StepInactiveOdd
+    background = DefaultVoidBlack,
+    console = DefaultConsoleSlate,
+    surface = DefaultRackSurface,
+    surfaceElevated = DefaultRackSurfaceElevated,
+    border = DefaultRackBorder,
+    borderSubtle = DefaultRackBorderSubtle,
+    primary = DefaultElectricCyan,
+    primaryDim = DefaultElectricCyanDim,
+    secondary = DefaultCyberAmber,
+    secondaryDim = DefaultCyberAmberDim,
+    positive = DefaultNeonMint,
+    danger = DefaultNeonCoral,
+    textPrimary = DefaultTextPrimary,
+    textSecondary = DefaultTextSecondary,
+    textMuted = DefaultTextMuted,
+    stepEven = DefaultStepInactiveEven,
+    stepOdd = DefaultStepInactiveOdd
 )
 
 private val SynthwavePalette = StudioPalette(
@@ -145,6 +147,12 @@ fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
     StudioThemePreset.TITANIUM_PRO -> TitaniumPalette
 }
 
+internal val ActiveStudioPalette = mutableStateOf(CyberPalette)
+
+fun setActiveStudioPalette(preset: StudioThemePreset) {
+    ActiveStudioPalette.value = paletteForTheme(preset)
+}
+
 val LocalStudioPalette = staticCompositionLocalOf { CyberPalette }
 
 private fun StudioPalette.toColorScheme(): ColorScheme = darkColorScheme(
@@ -186,6 +194,11 @@ fun PulseForgeTheme(
     content: @Composable () -> Unit
 ) {
     val palette = paletteForTheme(themePreset)
+    SideEffect {
+        if (ActiveStudioPalette.value != palette) {
+            ActiveStudioPalette.value = palette
+        }
+    }
     CompositionLocalProvider(LocalStudioPalette provides palette) {
         MaterialTheme(
             colorScheme = palette.toColorScheme(),

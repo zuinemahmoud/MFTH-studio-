@@ -1,19 +1,17 @@
 package com.example.pulseforge.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
@@ -45,13 +44,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +73,7 @@ import kotlin.math.roundToInt
 
 private val CHANNEL_STRIP_WIDTH = 212.dp
 private val STEP_CELL_WIDTH = 48.dp
+private val STEP_CELL_GAP = 3.dp
 private val STEP_CELL_HEIGHT = 50.dp
 
 @Composable
@@ -83,6 +92,9 @@ fun RackScreen(
     onMasterVolumeChange: (Float) -> Unit,
     onStepCountChange: (Int) -> Unit,
     onClearPattern: () -> Unit,
+    currentStepProvider: () -> Int = { currentStep },
+    isPlayingProvider: () -> Boolean = { isPlaying },
+    onOpenContextualActions: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -91,23 +103,32 @@ fun RackScreen(
     val stepScrollState = rememberScrollState()
     val anySolo = remember(project.channels) { project.channels.any { it.solo } }
 
+    val density = LocalDensity.current
+    val totalMatrixWidth = remember(stepCount) {
+        (STEP_CELL_WIDTH + STEP_CELL_GAP) * stepCount
+    }
+    val cellWidthPx = remember(density) { with(density) { STEP_CELL_WIDTH.toPx() } }
+    val cellGapPx = remember(density) { with(density) { STEP_CELL_GAP.toPx() } }
+    val pitchPx = cellWidthPx + cellGapPx
+
     Column(modifier = modifier.fillMaxSize()) {
-        // Rack Control Strip: 16/32/64 selector, bar quick jump, swing, master vol, clear
+        // Rack Control Strip: 16/32/64 selector, bar quick jump, swing, master vol, contextual actions, clear
         RackToolbar(
             stepCount = stepCount,
             swing = project.swing,
             masterVolume = project.masterVolume,
             barCount = pattern.barsCount(),
-            activeBar = (currentStep / 16) + 1,
-            onStepCountChange = onStepCountChange,
+            activeBar = (currentStepProvider() / 16) + 1,
             stepScrollState = stepScrollState,
+            onStepCountChange = onStepCountChange,
             onBeginSliderEdit = onBeginSliderEdit,
             onSwingChange = onSwingChange,
             onMasterVolumeChange = onMasterVolumeChange,
-            onClearPattern = onClearPattern
+            onClearPattern = onClearPattern,
+            onOpenContextualActions = onOpenContextualActions
         )
 
-        // Step Ruler Header (synchronized horizontally with step rows)
+        // Canvas Step Ruler Header (draw-phase playhead, zero per-step composable overhead)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,11 +145,11 @@ fun RackScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "CANAL · KIT HYBRIDE",
+                    text = "CANAL · CANVAS 60 FPS",
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = palette.primary,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
+                        letterSpacing = 0.7.sp
                     )
                 )
                 Text(
@@ -139,49 +160,25 @@ fun RackScreen(
                 )
             }
 
-            Row(
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .horizontalScroll(stepScrollState),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    .horizontalScroll(stepScrollState)
             ) {
-                for (stepIdx in 0 until stepCount) {
-                    val isPlayhead = isPlaying && stepIdx == currentStep
-                    val isBeatStart = stepIdx % 4 == 0
-                    val isBarStart = stepIdx % 16 == 0
-                    Box(
-                        modifier = Modifier
-                            .width(STEP_CELL_WIDTH)
-                            .height(22.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(
-                                when {
-                                    isPlayhead -> palette.secondary
-                                    isBarStart -> palette.primary.copy(alpha = 0.25f)
-                                    isBeatStart -> palette.surfaceElevated
-                                    else -> Color.Transparent
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (isBeatStart) "${(stepIdx / 4) + 1}" else "·",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = when {
-                                    isPlayhead -> palette.background
-                                    isBarStart -> palette.primary
-                                    isBeatStart -> palette.textPrimary
-                                    else -> palette.textMuted
-                                },
-                                fontWeight = if (isBeatStart || isPlayhead) FontWeight.Bold else FontWeight.Normal
-                            )
-                        )
-                    }
-                }
+                StepRulerCanvas(
+                    stepCount = stepCount,
+                    cellWidthPx = cellWidthPx,
+                    pitchPx = pitchPx,
+                    currentStepProvider = currentStepProvider,
+                    isPlayingProvider = isPlayingProvider,
+                    modifier = Modifier
+                        .width(totalMatrixWidth)
+                        .height(22.dp)
+                )
             }
         }
 
-        // Scrollable list of synthesized drum channels
+        // Scrollable list of channels with single-Canvas step matrices
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -196,10 +193,13 @@ fun RackScreen(
                     channel = channel,
                     stepCount = stepCount,
                     steps = steps,
-                    currentStep = currentStep,
-                    isPlaying = isPlaying,
                     effectiveMuted = effectiveMuted,
+                    totalMatrixWidth = totalMatrixWidth,
+                    cellWidthPx = cellWidthPx,
+                    pitchPx = pitchPx,
                     scrollState = stepScrollState,
+                    currentStepProvider = currentStepProvider,
+                    isPlayingProvider = isPlayingProvider,
                     onAudition = { onAuditionChannel(channel) },
                     onToggleMute = { onToggleMute(channel.id) },
                     onToggleSolo = { onToggleSolo(channel.id) },
@@ -209,6 +209,72 @@ fun RackScreen(
                     onLongPressStep = { idx, stepData -> onLongPressStep(channel, idx, stepData) }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun StepRulerCanvas(
+    stepCount: Int,
+    cellWidthPx: Float,
+    pitchPx: Float,
+    currentStepProvider: () -> Int,
+    isPlayingProvider: () -> Boolean,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalStudioPalette.current
+    val textMeasurer = rememberTextMeasurer()
+    val beatStyle = remember(palette.textPrimary) {
+        TextStyle(color = palette.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+    val barStyle = remember(palette.primary) {
+        TextStyle(color = palette.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+    val headStyle = remember(palette.background) {
+        TextStyle(color = palette.background, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+    val dotStyle = remember(palette.textMuted) {
+        TextStyle(color = palette.textMuted, fontSize = 10.sp)
+    }
+
+    Canvas(modifier = modifier) {
+        val activeStep = currentStepProvider()
+        val playing = isPlayingProvider()
+        val corner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        for (i in 0 until stepCount) {
+            val isHead = playing && i == activeStep
+            val isBar = i % 16 == 0
+            val isBeat = i % 4 == 0
+            val x = i * pitchPx
+            val bg = when {
+                isHead -> palette.secondary
+                isBar -> palette.primary.copy(alpha = 0.25f)
+                isBeat -> palette.surfaceElevated
+                else -> Color.Transparent
+            }
+            if (bg != Color.Transparent) {
+                drawRoundRect(
+                    color = bg,
+                    topLeft = Offset(x, 0f),
+                    size = Size(cellWidthPx, size.height),
+                    cornerRadius = corner
+                )
+            }
+            val label = if (isBeat) "${(i / 4) + 1}" else "·"
+            val style = when {
+                isHead -> headStyle
+                isBar -> barStyle
+                isBeat -> beatStyle
+                else -> dotStyle
+            }
+            val measured = textMeasurer.measure(label, style)
+            drawText(
+                textLayoutResult = measured,
+                topLeft = Offset(
+                    x + (cellWidthPx - measured.size.width) * 0.5f,
+                    (size.height - measured.size.height) * 0.5f
+                )
+            )
         }
     }
 }
@@ -225,17 +291,18 @@ private fun RackToolbar(
     onBeginSliderEdit: () -> Unit,
     onSwingChange: (Float) -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
-    onClearPattern: () -> Unit
+    onClearPattern: () -> Unit,
+    onOpenContextualActions: () -> Unit
 ) {
     val palette = LocalStudioPalette.current
     var swingDragging by remember { mutableStateOf(false) }
     var masterDragging by remember { mutableStateOf(false) }
     val barScrollTrigger = remember { mutableIntStateOf(-1) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     LaunchedEffect(barScrollTrigger.intValue) {
         val barIdx = barScrollTrigger.intValue
         if (barIdx >= 0) {
-            val pxPerStep = with(density) { (STEP_CELL_WIDTH + 3.dp).toPx() }
+            val pxPerStep = with(density) { (STEP_CELL_WIDTH + STEP_CELL_GAP).toPx() }
             stepScrollState.animateScrollTo((barIdx * 16 * pxPerStep).roundToInt())
             barScrollTrigger.intValue = -1
         }
@@ -244,7 +311,7 @@ private fun RackToolbar(
     val toolbarScroll = rememberScrollState()
 
     Surface(
-        color = palette.surface.copy(alpha = 0.7f),
+        color = palette.surface.copy(alpha = 0.72f),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -332,9 +399,7 @@ private fun RackToolbar(
                                     if (isCurrent) palette.secondary else palette.border,
                                     RoundedCornerShape(6.dp)
                                 )
-                                .clickable {
-                                    barScrollTrigger.intValue = b - 1
-                                }
+                                .clickable { barScrollTrigger.intValue = b - 1 }
                                 .padding(horizontal = 10.dp)
                                 .testTag("jump_bar_${b}_button"),
                             contentAlignment = Alignment.Center
@@ -421,6 +486,36 @@ private fun RackToolbar(
                 )
             }
 
+            // Contextual Quick Actions button
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.secondary.copy(alpha = 0.16f))
+                    .border(1.dp, palette.secondary.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenContextualActions)
+                    .padding(horizontal = 10.dp)
+                    .testTag("rack_contextual_actions_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = "Actions rapides Rack",
+                    tint = palette.secondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Actions",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = palette.secondary,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+
             // Clear pattern button
             Row(
                 modifier = Modifier
@@ -459,10 +554,13 @@ private fun ChannelRackRow(
     channel: ChannelData,
     stepCount: Int,
     steps: List<StepData>,
-    currentStep: Int,
-    isPlaying: Boolean,
     effectiveMuted: Boolean,
+    totalMatrixWidth: androidx.compose.ui.unit.Dp,
+    cellWidthPx: Float,
+    pitchPx: Float,
     scrollState: androidx.compose.foundation.ScrollState,
+    currentStepProvider: () -> Int,
+    isPlayingProvider: () -> Boolean,
     onAudition: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSolo: () -> Unit,
@@ -506,7 +604,6 @@ private fun ChannelRackRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            // Tactile audition pad
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -622,126 +719,125 @@ private fun ChannelRackRow(
             }
         }
 
-        // Right Step Matrix (synchronized horizontal scroll)
-        Row(
+        // Single-Canvas Step Matrix (zero per-step recomposition, draw-phase playhead)
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .horizontalScroll(scrollState),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .horizontalScroll(scrollState)
         ) {
-            for (stepIdx in 0 until stepCount) {
-                val step = steps.getOrNull(stepIdx) ?: StepData()
-                val isPlayhead = isPlaying && stepIdx == currentStep
-                val isEvenBeatGroup = ((stepIdx / 4) % 2) == 0
-                StepCell(
-                    step = step,
-                    accentColor = accentColor,
-                    isPlayhead = isPlayhead,
-                    isEvenBeatGroup = isEvenBeatGroup,
-                    effectiveMuted = effectiveMuted,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleStep(stepIdx)
-                    },
-                    onLongClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onLongPressStep(stepIdx, step)
-                    },
-                    modifier = Modifier.testTag("step_${channel.id}_$stepIdx")
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun StepCell(
-    step: StepData,
-    accentColor: Color,
-    isPlayhead: Boolean,
-    isEvenBeatGroup: Boolean,
-    effectiveMuted: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalStudioPalette.current
-    val baseColor = when {
-        step.active && effectiveMuted -> accentColor.copy(alpha = 0.22f)
-        step.active -> palette.surface
-        isEvenBeatGroup -> palette.stepEven
-        else -> palette.stepOdd
-    }
-    val borderColor = when {
-        isPlayhead && step.active -> Color.White
-        isPlayhead -> palette.secondary
-        step.active && !effectiveMuted -> accentColor.copy(alpha = 0.9f)
-        step.active -> accentColor.copy(alpha = 0.4f)
-        else -> palette.borderSubtle
-    }
-    val borderWidth = if (isPlayhead) 2.dp else 1.dp
-
-    Box(
-        modifier = modifier
-            .size(width = STEP_CELL_WIDTH, height = STEP_CELL_HEIGHT)
-            .clip(RoundedCornerShape(7.dp))
-            .background(baseColor)
-            .border(borderWidth, borderColor, RoundedCornerShape(7.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-    ) {
-        if (step.active) {
-            // Velocity level bar rendered bottom-up inside the step cell
-            val velFraction = step.velocity.coerceIn(0.15f, 1.0f)
-            Box(
+            Canvas(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .fillMaxHeight(velFraction)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                accentColor.copy(alpha = if (effectiveMuted) 0.25f else 0.95f),
-                                accentColor.copy(alpha = if (effectiveMuted) 0.12f else 0.52f)
-                            )
+                    .width(totalMatrixWidth)
+                    .height(STEP_CELL_HEIGHT)
+                    .pointerInput(channel.id, stepCount, steps, pitchPx) {
+                        detectTapGestures(
+                            onTap = { offset ->
+                                val idx = (offset.x / pitchPx).toInt().coerceIn(0, stepCount - 1)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleStep(idx)
+                            },
+                            onLongPress = { offset ->
+                                val idx = (offset.x / pitchPx).toInt().coerceIn(0, stepCount - 1)
+                                val st = steps.getOrNull(idx) ?: StepData()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPressStep(idx, st)
+                            }
                         )
+                    }
+                    .testTag("step_matrix_${channel.id}")
+            ) {
+                val playhead = currentStepProvider()
+                val playing = isPlayingProvider()
+                val corner = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                val ledCorner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                val stroke1 = Stroke(width = 1.dp.toPx())
+                val stroke2 = Stroke(width = 2.dp.toPx())
+                val cellH = size.height
+                val ledW = 20.dp.toPx()
+                val ledH = 3.dp.toPx()
+                val ledTop = 4.dp.toPx()
+                val dotRadius = 3.dp.toPx()
+
+                for (stepIdx in 0 until stepCount) {
+                    val step = steps.getOrNull(stepIdx)
+                    val active = step?.active == true
+                    val vel = (step?.velocity ?: 0f).coerceIn(0.15f, 1.0f)
+                    val prob = step?.probability ?: 1.0f
+                    val isHead = playing && stepIdx == playhead
+                    val isEvenBeatGroup = ((stepIdx / 4) % 2) == 0
+                    val x = stepIdx * pitchPx
+
+                    val baseColor = when {
+                        active && effectiveMuted -> accentColor.copy(alpha = 0.22f)
+                        active -> palette.surface
+                        isEvenBeatGroup -> palette.stepEven
+                        else -> palette.stepOdd
+                    }
+                    drawRoundRect(
+                        color = baseColor,
+                        topLeft = Offset(x, 0f),
+                        size = Size(cellWidthPx, cellH),
+                        cornerRadius = corner
                     )
-            )
 
-            // Crisp top LED highlight
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 4.dp)
-                    .width(20.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (isPlayhead) Color.White else Color.White.copy(alpha = 0.65f))
-            )
+                    if (active) {
+                        val fillH = cellH * vel
+                        val topY = cellH - fillH
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = if (effectiveMuted) 0.25f else 0.95f),
+                                    accentColor.copy(alpha = if (effectiveMuted) 0.12f else 0.52f)
+                                ),
+                                startY = topY,
+                                endY = cellH
+                            ),
+                            topLeft = Offset(x, topY),
+                            size = Size(cellWidthPx, fillH),
+                            cornerRadius = corner
+                        )
 
-            // Probability badge dot if < 100%
-            if (step.probability < 0.99f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(3.dp)
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(palette.secondary)
-                        .border(0.5.dp, palette.background, CircleShape)
-                )
+                        // Top LED highlight
+                        drawRoundRect(
+                            color = if (isHead) Color.White else Color.White.copy(alpha = 0.65f),
+                            topLeft = Offset(x + (cellWidthPx - ledW) * 0.5f, ledTop),
+                            size = Size(ledW, ledH),
+                            cornerRadius = ledCorner
+                        )
+
+                        // Probability badge dot if < 100%
+                        if (prob < 0.99f) {
+                            drawCircle(
+                                color = palette.secondary,
+                                radius = dotRadius,
+                                center = Offset(x + cellWidthPx - 6.dp.toPx(), 6.dp.toPx())
+                            )
+                        }
+                    } else if (isHead) {
+                        drawRoundRect(
+                            color = palette.secondary.copy(alpha = 0.16f),
+                            topLeft = Offset(x, 0f),
+                            size = Size(cellWidthPx, cellH),
+                            cornerRadius = corner
+                        )
+                    }
+
+                    val borderColor = when {
+                        isHead && active -> Color.White
+                        isHead -> palette.secondary
+                        active && !effectiveMuted -> accentColor.copy(alpha = 0.9f)
+                        active -> accentColor.copy(alpha = 0.4f)
+                        else -> palette.borderSubtle
+                    }
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset(x, 0f),
+                        size = Size(cellWidthPx, cellH),
+                        cornerRadius = corner,
+                        style = if (isHead) stroke2 else stroke1
+                    )
+                }
             }
-        } else if (isPlayhead) {
-            // Subtle secondary playhead column pulse on inactive steps
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(palette.secondary.copy(alpha = 0.14f))
-            )
         }
     }
 }
