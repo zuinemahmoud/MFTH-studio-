@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
@@ -83,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -283,7 +286,18 @@ fun FloatingSmartMenuOverlay(
                         }
                     }
 
-                    // Instant AI Prompt Box
+                    // Instant AI Prompt Box + smart contextual suggestion chips
+                    val submitFloatingPrompt: () -> Unit = {
+                        val clean = promptText.trim()
+                        if (clean.isNotEmpty()) {
+                            onSendAiPrompt(clean)
+                            promptText = ""
+                            onDismiss()
+                        } else {
+                            onOpenAiTab()
+                            onDismiss()
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -301,6 +315,8 @@ fun FloatingSmartMenuOverlay(
                                 )
                             },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { submitFloatingPrompt() }),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = palette.primary,
                                 unfocusedBorderColor = palette.border,
@@ -317,17 +333,7 @@ fun FloatingSmartMenuOverlay(
                                 .size(48.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(palette.primary)
-                                .clickable {
-                                    val clean = promptText.trim()
-                                    if (clean.isNotEmpty()) {
-                                        onSendAiPrompt(clean)
-                                        promptText = ""
-                                        onDismiss()
-                                    } else {
-                                        onOpenAiTab()
-                                        onDismiss()
-                                    }
-                                }
+                                .clickable(onClick = submitFloatingPrompt)
                                 .testTag("floating_ai_send_button"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -337,6 +343,77 @@ fun FloatingSmartMenuOverlay(
                                 tint = palette.background,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+
+                    val baseSuggestions = remember(activeTabId, bpm) {
+                        val targetBpm = bpm.roundToInt()
+                        when (activeTabId) {
+                            "mixer" -> listOf(
+                                "Équilibre le mixeur" to "Équilibre les volumes et panoramiques des canaux batterie selon les crêtes",
+                                "Basse plus chaude" to "Ajoute une ligne de basse groovy qui suit les accords du morceau",
+                                "Mix Club & Sub" to "Fais un beat trap percutant à 140 BPM avec charlestons rapides et basse 808"
+                            )
+                            "score" -> listOf(
+                                "Mélodie Hijaz" to "Crée une mélodie accrocheuse sur le pattern actif",
+                                "Progression d'accords" to "Ajoute une progression d'accords expressive",
+                                "Basse groovy" to "Ajoute une ligne de basse groovy qui suit les accords du morceau"
+                            )
+                            "auto" -> listOf(
+                                "Build + Drop" to "Crée un build-up + coupure avant drop avec automation filtre",
+                                "Courbe filtre" to "Ajoute des courbes d'automation expressives de filtre sur la mesure",
+                                "Fill dynamique" to "Ajoute un fill dynamique de fin de mesure"
+                            )
+                            else -> listOf(
+                                "Raï 100 BPM" to "Fais un beat raï à 100 BPM avec une basse qui répond en gamme Hijaz",
+                                "Rolls hats" to "Ajoute des roulements rapides de charlestons et ghost notes subtiles",
+                                "Variation ($targetBpm BPM)" to "Propose une variation rythmique subtile sans changer le tempo",
+                                "Auto-Mix" to "Équilibre les volumes et panoramiques des canaux batterie selon les crêtes"
+                            )
+                        }
+                    }
+                    val trimmedPrompt = promptText.trim()
+                    val filteredSuggestions = if (trimmedPrompt.isEmpty()) {
+                        baseSuggestions
+                    } else {
+                        baseSuggestions.filter { (lbl, p) ->
+                            lbl.contains(trimmedPrompt, ignoreCase = true) ||
+                                p.contains(trimmedPrompt, ignoreCase = true)
+                        }.ifEmpty { baseSuggestions.take(2) }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        filteredSuggestions.forEach { (chipLabel, chipPrompt) ->
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 7.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(palette.primary.copy(alpha = 0.12f))
+                                    .border(1.dp, palette.primary.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        onSendAiPrompt(chipPrompt)
+                                        promptText = ""
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "✦ $chipLabel",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.primary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 

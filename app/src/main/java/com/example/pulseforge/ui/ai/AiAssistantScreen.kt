@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +52,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +66,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.pulseforge.ai.AiChatMessage
 import com.example.pulseforge.ai.FallbackBudget
 import com.example.pulseforge.ai.ParsedAiProposal
@@ -187,6 +191,13 @@ fun AiAssistantScreen(
     var inputText by remember { mutableStateOf("") }
     var ideaQuery by remember { mutableStateOf("") }
     var activeQaCategory by remember { mutableStateOf(AiIdeaCategory.ALL) }
+    var portraitShowIdeas by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingProposal?.resume, pendingProposal?.actionSummaries) {
+        if (pendingProposal != null) {
+            portraitShowIdeas = true
+        }
+    }
 
     val trimmedQuery = ideaQuery.trim()
     val filteredAiActions = remember(activeQaCategory, trimmedQuery) {
@@ -366,17 +377,10 @@ fun AiAssistantScreen(
             }
         }
 
-        // Main split area: Chat messages left, Pending Preview / Quick prompts right
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Left: Conversation history
+        // Adaptive main workspace: split Row in landscape/wide, segmented tabs in portrait
+        val chatPane: @Composable (Modifier) -> Unit = { paneModifier ->
             Column(
-                modifier = Modifier
-                    .weight(1.3f)
+                modifier = paneModifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.console.copy(alpha = 0.85f))
@@ -434,11 +438,11 @@ fun AiAssistantScreen(
                     }
                 }
             }
+        }
 
-            // Right: Proposal preview OR AI Quick Prompts with category filter chips
+        val ideasAndPreviewPane: @Composable (Modifier) -> Unit = { paneModifier ->
             Column(
-                modifier = Modifier
-                    .weight(1f)
+                modifier = paneModifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.surface)
@@ -711,6 +715,96 @@ fun AiAssistantScreen(
             }
         }
 
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            val isWide = maxWidth >= 600.dp
+            if (isWide) {
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    chatPane(Modifier.weight(1.3f))
+                    ideasAndPreviewPane(Modifier.weight(1f))
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val chatSelected = !portraitShowIdeas
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (chatSelected) palette.primary.copy(alpha = 0.2f) else palette.surface)
+                                .border(1.dp, if (chatSelected) palette.primary else palette.border, RoundedCornerShape(10.dp))
+                                .clickable { portraitShowIdeas = false }
+                                .testTag("ai_portrait_tab_chat"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Chat IA (${messages.size})",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = if (chatSelected) palette.primary else palette.textSecondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    when {
+                                        portraitShowIdeas && pendingProposal != null -> palette.secondary.copy(alpha = 0.22f)
+                                        portraitShowIdeas -> palette.primary.copy(alpha = 0.2f)
+                                        else -> palette.surface
+                                    }
+                                )
+                                .border(
+                                    1.dp,
+                                    when {
+                                        pendingProposal != null -> palette.secondary
+                                        portraitShowIdeas -> palette.primary
+                                        else -> palette.border
+                                    },
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { portraitShowIdeas = true }
+                                .testTag("ai_portrait_tab_ideas"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (pendingProposal != null) "Aperçu JSON ●" else "Idées & Recettes",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = when {
+                                        pendingProposal != null -> palette.secondary
+                                        portraitShowIdeas -> palette.primary
+                                        else -> palette.textSecondary
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+                    if (portraitShowIdeas) {
+                        ideasAndPreviewPane(Modifier.weight(1f))
+                    } else {
+                        chatPane(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+
         // Bottom prompt composer
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -811,26 +905,39 @@ fun CustomizeQuickActionsDialog(
     onDismiss: () -> Unit
 ) {
     val palette = LocalStudioPalette.current
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = palette.console,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, palette.primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            val maxDialogH = (maxHeight - 16.dp).coerceAtLeast(240.dp)
+            val listMaxH = (maxDialogH - 130.dp).coerceIn(120.dp, 320.dp)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.console,
+                modifier = Modifier
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 580.dp)
+                    .heightIn(max = maxDialogH)
+                    .border(1.dp, palette.primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
             ) {
-                Text(
-                    text = "Personnaliser la barre Quick Actions",
-                    style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
-                )
-                LazyColumn(
-                    modifier = Modifier.height(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    Text(
+                        text = "Personnaliser la barre Quick Actions",
+                        style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
+                    )
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = listMaxH),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                     items(QuickActionsRegistry.allActions, key = { it.id }) { qa ->
                         val checked = qa.id in pinnedIds
                         val accent = if (qa.kind == QuickActionKind.AI) palette.primary else palette.secondary
@@ -887,6 +994,7 @@ fun CustomizeQuickActionsDialog(
                     }
                 }
             }
+        }
         }
     }
 }

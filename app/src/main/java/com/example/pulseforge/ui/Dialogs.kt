@@ -91,18 +91,32 @@ fun StepEditorDialog(
     var probability by remember { mutableFloatStateOf(initialStep.probability) }
     val accent = Color(channel.colorHex)
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = ConsoleSlate,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            val maxDialogH = (maxHeight - 16.dp).coerceAtLeast(220.dp)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ConsoleSlate,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 520.dp)
+                    .heightIn(max = maxDialogH)
+                    .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
             ) {
+                Column(
+                    modifier = Modifier
+                        .padding(18.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -223,6 +237,7 @@ fun StepEditorDialog(
                             Text("Valider", fontWeight = FontWeight.Bold)
                         }
                     }
+                }
                 }
             }
         }
