@@ -37,11 +37,19 @@ class MixerRuntime(
     val masterReverb = FreeverbLite(sampleRate)
 
     // Real-time sidechain detector envelopes & UI metering (written by audio thread)
+    val channelActive = BooleanArray(maxChannels)
     val sidechainEnvs = FloatArray(maxChannels)
     val channelPeakDecay = FloatArray(maxChannels)
     val channelRms = FloatArray(maxChannels)
     val channelGrDb = FloatArray(maxChannels)
     var masterGrDb: Float = 0f
+
+    // Send FX tail countdowns (in frames) so Delay/Reverb are fully bypassed when idle
+    private var delayTailFramesLeft = 0
+    private var reverbTailFramesLeft = 0
+    private var lastAnyMasterEnergy = false
+    private val maxDelayTailFrames = (sampleRate * 2.8f).toInt()
+    private val maxReverbTailFrames = (sampleRate * 2.4f).toInt()
 
     // Reusable per-block automation override scratch arrays (zero allocation)
     private val autoChVolNorm = FloatArray(maxChannels)
@@ -65,6 +73,7 @@ class MixerRuntime(
             eqs[c].reset()
             filters[c].reset()
             comps[c].reset()
+            channelActive[c] = false
             sidechainEnvs[c] = 0f
             channelPeakDecay[c] = 0f
             channelRms[c] = 0f
@@ -74,6 +83,9 @@ class MixerRuntime(
         masterComp.reset()
         masterDelay.reset()
         masterReverb.reset()
+        delayTailFramesLeft = 0
+        reverbTailFramesLeft = 0
+        lastAnyMasterEnergy = false
         masterGrDb = 0f
     }
 
@@ -81,6 +93,7 @@ class MixerRuntime(
         val len = frameCount * 2
         val count = minOf(channelCount, maxChannels)
         for (c in 0 until count) {
+            channelActive[c] = false
             val buf = channelBufs[c]
             var i = 0
             while (i < len) {
@@ -160,8 +173,13 @@ class MixerRuntime(
         val chCount = minOf(snapshot.channelCount, maxChannels)
         val len = frameCount * 2
 
-        // 1. Update sidechain detector envelopes from raw channel buffers before ducking
+        // 1. Update sidechain detector envelopes only for active channel buffers (skip silent channels)
         for (c in 0 until chCount) {
+            if (!channelActive[c]) {
+                sidechainEnvs[c] *= 0.78f
+                if (sidechainEnvs[c] < 0.0002f) sidechainEnvs[c] = 0f
+                continue
+            }
             val buf = channelBufs[c]
             var blkPeak = 0f
             var i = 0
@@ -173,12 +191,23 @@ class MixerRuntime(
                 i += 2
             }
             val prev = sidechainEnvs[c]
-            // Fast attack, smooth ~110 ms release feel per block
             sidechainEnvs[c] = if (blkPeak > prev) blkPeak else prev * 0.78f + blkPeak * 0.22f
         }
 
-        // 2. Process each channel strip, meter, send to delay/reverb buses, and sum into outStereo
+        // 2. Process active channel strips, meter, send to delay/reverb buses, and sum into outStereo
+        var anyDelaySendInput = false
+        var anyReverbSendInput = false
+        var anyMasterSignal = false
+
         for (c in 0 until chCount) {
+            if (!channelActive[c]) {
+                channelPeakDecay[c] *= 0.86f
+                if (channelPeakDecay[c] < 0.0002f) channelPeakDecay[c] = 0f
+                channelRms[c] = 0f
+                channelGrDb[c] = 0f
+                continue
+            }
+            anyMasterSignal = true
             val buf = channelBufs[c]
 
             val eqLow = if (!autoChEqLowNorm[c].isNaN()) (autoChEqLowNorm[c] * 30f) - 15f else snapshot.mixEqLowDb[c]
@@ -217,17 +246,18 @@ class MixerRuntime(
             val gainDb = if (!autoChVolNorm[c].isNaN()) {
                 MixerMath.normalizedToDb(autoChVolNorm[c])
             } else snapshot.mixGainDb[c]
-            val gainLin = MixerMath.dbToLinear(gainDb)
+            val gainLin = MixerMath.fastDbToLinear(gainDb)
 
             val mixPan = if (!autoChPanNorm[c].isNaN()) {
                 (autoChPanNorm[c] * 2f) - 1f
             } else snapshot.mixPan[c]
-            // Equal-power stereo balance adjustment (center = 1.0/1.0 so default 0.0 doesn't attenuate)
             val gainL = gainLin * if (mixPan > 0f) (1f - mixPan).coerceIn(0f, 1f) else 1f
             val gainR = gainLin * if (mixPan < 0f) (1f + mixPan).coerceIn(0f, 1f) else 1f
 
             val sDelay = if (!autoChSendDelayNorm[c].isNaN()) autoChSendDelayNorm[c] else snapshot.mixSendDelay[c]
             val sReverb = if (!autoChSendReverbNorm[c].isNaN()) autoChSendReverbNorm[c] else snapshot.mixSendReverb[c]
+            val useDelaySend = sDelay > 0.001f
+            val useReverbSend = sReverb > 0.001f
 
             var blkPeak = 0f
             var sumSq = 0f
@@ -245,16 +275,19 @@ class MixerRuntime(
                 outStereo[i] += l
                 outStereo[i + 1] += r
 
-                if (sDelay > 0.001f) {
+                if (useDelaySend) {
                     delaySendBuf[i] += l * sDelay
                     delaySendBuf[i + 1] += r * sDelay
                 }
-                if (sReverb > 0.001f) {
+                if (useReverbSend) {
                     reverbSendBuf[i] += l * sReverb
                     reverbSendBuf[i + 1] += r * sReverb
                 }
                 i += 2
             }
+
+            if (useDelaySend && blkPeak > 0.0005f) anyDelaySendInput = true
+            if (useReverbSend && blkPeak > 0.0005f) anyReverbSendInput = true
 
             val prevPeak = channelPeakDecay[c]
             channelPeakDecay[c] = if (blkPeak >= prevPeak) blkPeak else prevPeak * 0.86f
@@ -263,38 +296,76 @@ class MixerRuntime(
 
         // 3. Add unassigned/metronome voices directly to master output (dry)
         var m = 0
+        var anyMetro = false
         while (m < len) {
-            outStereo[m] += metroBuf[m]
+            val s = metroBuf[m]
+            if (s != 0f) {
+                outStereo[m] += s
+                anyMetro = true
+            }
             m++
         }
 
-        // 4. Send FX buses (tempo-synced Delay + FreeverbLite stereo Reverb)
+        // 4. Send FX buses — completely bypassed when send inputs AND tails are idle
         val mfx = snapshot.masterFx
         val delayMix = if (!autoMasterDelayMixNorm.isNaN()) autoMasterDelayMixNorm else mfx.delayMix
-        masterDelay.processSendToMaster(
-            sendStereo = delaySendBuf,
-            masterOutStereo = outStereo,
-            frameCount = frameCount,
-            enabled = mfx.delayEnabled,
-            bpm = bpm,
-            division = mfx.delayDivision,
-            feedback = mfx.delayFeedback,
-            mix = delayMix,
-            toneHz = mfx.delayToneHz
-        )
+        if (mfx.delayEnabled && delayMix > 0.001f) {
+            if (anyDelaySendInput) {
+                delayTailFramesLeft = maxDelayTailFrames
+            }
+            if (delayTailFramesLeft > 0) {
+                masterDelay.processSendToMaster(
+                    sendStereo = delaySendBuf,
+                    masterOutStereo = outStereo,
+                    frameCount = frameCount,
+                    enabled = true,
+                    bpm = bpm,
+                    division = mfx.delayDivision,
+                    feedback = mfx.delayFeedback,
+                    mix = delayMix,
+                    toneHz = mfx.delayToneHz
+                )
+                anyMasterSignal = true
+                if (!anyDelaySendInput) {
+                    delayTailFramesLeft = (delayTailFramesLeft - frameCount).coerceAtLeast(0)
+                }
+            }
+        } else {
+            delayTailFramesLeft = 0
+        }
 
         val reverbMix = if (!autoMasterReverbMixNorm.isNaN()) autoMasterReverbMixNorm else mfx.reverbMix
-        masterReverb.processSendToMaster(
-            sendStereo = reverbSendBuf,
-            masterOutStereo = outStereo,
-            frameCount = frameCount,
-            enabled = mfx.reverbEnabled,
-            roomSize = mfx.reverbSize,
-            damping = mfx.reverbDamping,
-            mix = reverbMix
-        )
+        if (mfx.reverbEnabled && reverbMix > 0.001f) {
+            if (anyReverbSendInput) {
+                reverbTailFramesLeft = maxReverbTailFrames
+            }
+            if (reverbTailFramesLeft > 0) {
+                masterReverb.processSendToMaster(
+                    sendStereo = reverbSendBuf,
+                    masterOutStereo = outStereo,
+                    frameCount = frameCount,
+                    enabled = true,
+                    roomSize = mfx.reverbSize,
+                    damping = mfx.reverbDamping,
+                    mix = reverbMix
+                )
+                anyMasterSignal = true
+                if (!anyReverbSendInput) {
+                    reverbTailFramesLeft = (reverbTailFramesLeft - frameCount).coerceAtLeast(0)
+                }
+            }
+        } else {
+            reverbTailFramesLeft = 0
+        }
 
-        // 5. Master bus filter, saturation, compressor
+        // 5. Master bus filter, saturation, compressor (skipped when fully silent)
+        val hasEnergy = anyMasterSignal || anyMetro || lastAnyMasterEnergy
+        lastAnyMasterEnergy = anyMasterSignal || anyMetro
+        if (!hasEnergy) {
+            masterGrDb = 0f
+            return
+        }
+
         val masterFilterAuto = !autoMasterCutoffNorm.isNaN()
         if (mfx.filterEnabled || masterFilterAuto) {
             val cutoff = if (masterFilterAuto) {

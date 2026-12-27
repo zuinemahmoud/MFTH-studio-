@@ -80,6 +80,7 @@ fun TransportBar(
     onOpenProject: () -> Unit,
     onRecordInfoClick: () -> Unit,
     onOpenQuickAccess: () -> Unit = {},
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -109,9 +110,9 @@ fun TransportBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(scrollState)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = if (compact) 2.dp else 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
             ) {
                 // Brand + Project button
                 Row(
@@ -454,9 +455,9 @@ fun TransportBar(
                             )
                         }
                         Text(
-                            text = "${telemetry.estimatedLatencyMs.roundToInt()}ms",
+                            text = if (telemetry.isBluetoothOutput) "${telemetry.estimatedLatencyMs.roundToInt()}ms BT" else "${telemetry.estimatedLatencyMs.roundToInt()}ms",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = palette.textMuted,
+                                color = if (telemetry.isBluetoothOutput) palette.secondary else palette.textMuted,
                                 fontSize = 9.sp
                             )
                         )

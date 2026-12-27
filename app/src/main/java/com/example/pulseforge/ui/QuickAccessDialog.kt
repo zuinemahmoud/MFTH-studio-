@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.ai.QuickActionKind
 import com.example.pulseforge.ai.QuickActionsRegistry
@@ -105,25 +108,36 @@ fun QuickAccessHubDialog(
     )
     val bpmPresets = listOf(82f, 95f, 100f, 113f, 124f, 128f, 140f, 145f)
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = palette.console,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    1.5.dp,
-                    Brush.linearGradient(listOf(palette.primary, palette.secondary)),
-                    RoundedCornerShape(18.dp)
-                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            val maxH = (maxHeight - 16.dp).coerceAtLeast(260.dp)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = palette.console,
                 modifier = Modifier
-                    .padding(16.dp)
-                    .heightIn(max = 560.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxWidth(0.95f)
+                    .widthIn(max = 780.dp)
+                    .heightIn(max = maxH)
+                    .border(
+                        1.5.dp,
+                        Brush.linearGradient(listOf(palette.primary, palette.secondary)),
+                        RoundedCornerShape(18.dp)
+                    )
             ) {
+                Column(
+                    modifier = Modifier
+                        .padding(14.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -451,6 +465,7 @@ fun QuickAccessHubDialog(
                     Spacer(Modifier.width(6.dp))
                     Text("Panic Audio (couper toutes les voix)", fontWeight = FontWeight.Bold)
                 }
+                }
             }
         }
     }
@@ -490,21 +505,32 @@ fun QuickHelpDialog(
         "Diagnostic & Test 5 min" to "Touchez le vumètre pour tester le sinus 440 Hz, choisir Stable / Faible latence et lancer le test de charge de 5 minutes."
     )
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = palette.console,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.5.dp, palette.secondary.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            val maxH = (maxHeight - 16.dp).coerceAtLeast(260.dp)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = palette.console,
                 modifier = Modifier
-                    .padding(16.dp)
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 720.dp)
+                    .heightIn(max = maxH)
+                    .border(1.5.dp, palette.secondary.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
             ) {
+                Column(
+                    modifier = Modifier
+                        .padding(14.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -584,6 +610,7 @@ fun QuickHelpDialog(
                     ) {
                         Text("Compris", fontWeight = FontWeight.Bold)
                     }
+                }
                 }
             }
         }

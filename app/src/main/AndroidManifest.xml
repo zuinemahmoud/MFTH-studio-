@@ -21,7 +21,7 @@
             android:exported="true"
             android:label="@string/app_name"
             android:resizeableActivity="true"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="fullUser"
             android:theme="@style/Theme.PulseForge"
             tools:ignore="DiscouragedApi">
             <intent-filter>

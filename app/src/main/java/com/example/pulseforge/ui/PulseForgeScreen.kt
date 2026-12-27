@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,13 +26,14 @@ import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -146,10 +148,16 @@ fun PulseForgeScreen(
     var showQuickHub by remember { mutableStateOf(false) }
     var showQuickHelp by remember { mutableStateOf(false) }
     var showContextualActions by remember { mutableStateOf(false) }
+    var showSmartMenu by remember { mutableStateOf(false) }
+    var userHidQuickStrip by remember { mutableStateOf<Boolean?>(null) }
     var phaseNotice by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
 
-    BackHandler(enabled = activeTab != PulseTab.RACK) {
-        activeTab = PulseTab.RACK
+    BackHandler(enabled = showSmartMenu || activeTab != PulseTab.RACK) {
+        if (showSmartMenu) {
+            showSmartMenu = false
+        } else {
+            activeTab = PulseTab.RACK
+        }
     }
 
     val handleQuickAction: (QuickActionDef) -> Unit = { action ->
@@ -163,7 +171,37 @@ fun PulseForgeScreen(
         }
     }
 
-    Box(
+    val contextualActionsForCurrentTab = remember(activeTab, project) {
+        buildContextualActionsForTab(
+            tab = activeTab,
+            onTriggerQuickActionId = { id ->
+                QuickActionsRegistry.allActions.firstOrNull { it.id == id }?.let(handleQuickAction)
+            },
+            onApplyMixerPreset = viewModel::applyMixerPreset,
+            onApplyAutoPreset = { preset ->
+                viewModel.applyAutomationCurvePreset(AutomationEvaluator.TARGET_MASTER_CUTOFF, preset)
+            },
+            onRunChainPreset = { preset ->
+                activeTab = PulseTab.AI
+                aiViewModel.runChainPreset(preset, project)
+            },
+            onNavigateTab = { activeTab = it },
+            onPanicAudio = viewModel::panicAudio,
+            onToggleStutter = { viewModel.toggleLiveStutter() },
+            onOpenMidi = {
+                viewModel.refreshMidiDevices()
+                showMidiDialog = true
+            },
+            onOpenExport = { showExportDialog = true },
+            onOpenDiagnostic = { showDiagnostic = true },
+            onOpenHelp = { showQuickHelp = true }
+        )
+    }
+    val smartAiQuickActions = remember {
+        QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }.take(10)
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(
@@ -177,6 +215,9 @@ fun PulseForgeScreen(
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
+        val isCompactHeight = maxHeight < 520.dp
+        val compactWorkspace = userHidQuickStrip ?: isCompactHeight
+
         Column(modifier = Modifier.fillMaxSize()) {
             TransportBar(
                 projectName = project.name,
@@ -197,7 +238,8 @@ fun PulseForgeScreen(
                 onRecordInfoClick = {
                     activeTab = PulseTab.SAMPLES
                 },
-                onOpenQuickAccess = { showQuickHub = true }
+                onOpenQuickAccess = { showQuickHub = true },
+                compact = isCompactHeight
             )
 
             // Workspace Tabs: Rack | Mixeur | Samples | Auto | Live | Partition | Mastering | IA | Fournisseurs
@@ -206,9 +248,9 @@ fun PulseForgeScreen(
                     .fillMaxWidth()
                     .background(palette.console)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                    .padding(horizontal = 8.dp, vertical = if (isCompactHeight) 0.dp else 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PulseTab.entries.forEach { tab ->
                     val selected = activeTab == tab
@@ -310,15 +352,45 @@ fun PulseForgeScreen(
                         )
                     )
                 }
+                Row(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (compactWorkspace) palette.primary.copy(alpha = 0.14f) else palette.surface)
+                        .border(1.dp, if (compactWorkspace) palette.primary else palette.border, RoundedCornerShape(8.dp))
+                        .clickable { userHidQuickStrip = !compactWorkspace }
+                        .padding(horizontal = 10.dp)
+                        .testTag("toggle_compact_chrome_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (compactWorkspace) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                        contentDescription = if (compactWorkspace) "Afficher la barre rapide" else "Masquer la barre rapide",
+                        tint = if (compactWorkspace) palette.primary else palette.textSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (compactWorkspace) "Étendre" else "Confort",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            color = if (compactWorkspace) palette.primary else palette.textSecondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
             }
 
             when (activeTab) {
                 PulseTab.RACK -> {
-                    QuickActionsStrip(
-                        pinnedIds = pinnedQuickIds,
-                        onTriggerQuickAction = handleQuickAction,
-                        onOpenCustomize = { showCustomizeQa = true }
-                    )
+                    if (!compactWorkspace) {
+                        QuickActionsStrip(
+                            pinnedIds = pinnedQuickIds,
+                            onTriggerQuickAction = handleQuickAction,
+                            onOpenCustomize = { showCustomizeQa = true }
+                        )
+                    }
                     RackScreen(
                         project = project,
                         currentStep = telemetry.currentStep,
@@ -572,31 +644,55 @@ fun PulseForgeScreen(
             }
         }
 
-        // Persistent floating AI button jumps straight to AI workspace
-        if (activeTab == PulseTab.RACK) {
-            FloatingActionButton(
-                onClick = { activeTab = PulseTab.AI },
-                containerColor = palette.background,
-                contentColor = palette.primary,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 14.dp)
-                    .size(56.dp)
-                    .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(listOf(palette.primary, palette.secondary)),
-                        shape = RoundedCornerShape(16.dp)
-                    )
-                    .testTag("ai_fab_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = stringResource(R.string.ai_assistant_fab),
-                    tint = palette.primary
-                )
-            }
-        }
+        // Adaptive Intelligent Floating AI Menu Overlay (right drawer in landscape, bottom sheet in portrait)
+        FloatingSmartMenuOverlay(
+            visible = showSmartMenu,
+            activeTabLabel = activeTab.label,
+            bpm = project.bpm,
+            telemetry = telemetry,
+            activeTheme = activeTheme,
+            hasPendingAiProposal = pendingProposal != null,
+            compactWorkspace = compactWorkspace,
+            contextualActions = contextualActionsForCurrentTab,
+            aiQuickActions = smartAiQuickActions,
+            onDismiss = { showSmartMenu = false },
+            onSendAiPrompt = { prompt ->
+                activeTab = PulseTab.AI
+                aiViewModel.sendPrompt(prompt, project, telemetry)
+            },
+            onRunChainPreset = { preset ->
+                activeTab = PulseTab.AI
+                aiViewModel.runChainPreset(preset, project)
+            },
+            onTriggerQuickAction = handleQuickAction,
+            onTogglePlayPause = viewModel::togglePlayPause,
+            onAdjustBpm = viewModel::adjustBpm,
+            onSetBpmPreset = { targetBpm -> viewModel.adjustBpm(targetBpm - project.bpm) },
+            onSelectStableMode = viewModel::setStableBufferMode,
+            onToggleCompactWorkspace = { userHidQuickStrip = !compactWorkspace },
+            onSelectTheme = onSelectTheme,
+            onOpenDiagnostic = { showDiagnostic = true },
+            onOpenExport = { showExportDialog = true },
+            onOpenMidi = {
+                viewModel.refreshMidiDevices()
+                showMidiDialog = true
+            },
+            onOpenAiTab = { activeTab = PulseTab.AI },
+            onOpenProvidersTab = { activeTab = PulseTab.PROVIDERS },
+            onOpenHelp = { showQuickHelp = true },
+            onPanicAudio = viewModel::panicAudio
+        )
+
+        // Persistent floating Smart Hub button available across all tabs
+        SmartFloatingTriggerButton(
+            hasPendingProposal = pendingProposal != null,
+            hasAudioAlert = telemetry.underrunCount > 0,
+            menuOpen = showSmartMenu,
+            onClick = { showSmartMenu = !showSmartMenu },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 14.dp, bottom = 12.dp)
+        )
     }
 
     editingStep?.let { target ->
@@ -716,35 +812,9 @@ fun PulseForgeScreen(
     }
 
     if (showContextualActions) {
-        val actions = remember(activeTab, project) {
-            buildContextualActionsForTab(
-                tab = activeTab,
-                onTriggerQuickActionId = { id ->
-                    QuickActionsRegistry.allActions.firstOrNull { it.id == id }?.let(handleQuickAction)
-                },
-                onApplyMixerPreset = viewModel::applyMixerPreset,
-                onApplyAutoPreset = { preset ->
-                    viewModel.applyAutomationCurvePreset(AutomationEvaluator.TARGET_MASTER_CUTOFF, preset)
-                },
-                onRunChainPreset = { preset ->
-                    activeTab = PulseTab.AI
-                    aiViewModel.runChainPreset(preset, project)
-                },
-                onNavigateTab = { activeTab = it },
-                onPanicAudio = viewModel::panicAudio,
-                onToggleStutter = { viewModel.toggleLiveStutter() },
-                onOpenMidi = {
-                    viewModel.refreshMidiDevices()
-                    showMidiDialog = true
-                },
-                onOpenExport = { showExportDialog = true },
-                onOpenDiagnostic = { showDiagnostic = true },
-                onOpenHelp = { showQuickHelp = true }
-            )
-        }
         ContextualQuickActionsDialog(
             tabTitle = activeTab.label,
-            actions = actions,
+            actions = contextualActionsForCurrentTab,
             onDismiss = { showContextualActions = false }
         )
     }

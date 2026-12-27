@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -111,47 +112,53 @@ fun RackScreen(
     val cellGapPx = remember(density) { with(density) { STEP_CELL_GAP.toPx() } }
     val pitchPx = cellWidthPx + cellGapPx
 
-    Column(modifier = modifier.fillMaxSize()) {
-        // Rack Control Strip: 16/32/64 selector, bar quick jump, swing, master vol, contextual actions, clear
-        RackToolbar(
-            stepCount = stepCount,
-            swing = project.swing,
-            masterVolume = project.masterVolume,
-            barCount = pattern.barsCount(),
-            activeBar = (currentStepProvider() / 16) + 1,
-            stepScrollState = stepScrollState,
-            onStepCountChange = onStepCountChange,
-            onBeginSliderEdit = onBeginSliderEdit,
-            onSwingChange = onSwingChange,
-            onMasterVolumeChange = onMasterVolumeChange,
-            onClearPattern = onClearPattern,
-            onOpenContextualActions = onOpenContextualActions
-        )
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isPortrait = maxWidth < 600.dp
+        val isShortLandscape = maxHeight < 320.dp
+        val stripWidth = if (isPortrait) 152.dp else 206.dp
+        val cellHeight = if (isShortLandscape) 44.dp else STEP_CELL_HEIGHT
 
-        // Canvas Step Ruler Header (draw-phase playhead, zero per-step composable overhead)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.console.copy(alpha = 0.85f))
-                .border(width = 1.dp, color = palette.borderSubtle)
-                .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Rack Control Strip: 16/32/64 selector, bar quick jump, swing, master vol, contextual actions, clear
+            RackToolbar(
+                stepCount = stepCount,
+                swing = project.swing,
+                masterVolume = project.masterVolume,
+                barCount = pattern.barsCount(),
+                activeBar = (currentStepProvider() / 16) + 1,
+                stepScrollState = stepScrollState,
+                onStepCountChange = onStepCountChange,
+                onBeginSliderEdit = onBeginSliderEdit,
+                onSwingChange = onSwingChange,
+                onMasterVolumeChange = onMasterVolumeChange,
+                onClearPattern = onClearPattern,
+                onOpenContextualActions = onOpenContextualActions
+            )
+
+            // Canvas Step Ruler Header (draw-phase playhead, zero per-step composable overhead)
             Row(
                 modifier = Modifier
-                    .width(CHANNEL_STRIP_WIDTH)
-                    .padding(end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .fillMaxWidth()
+                    .background(palette.console.copy(alpha = 0.85f))
+                    .border(width = 1.dp, color = palette.borderSubtle)
+                    .padding(start = 8.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "CANAL · CANVAS 60 FPS",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = palette.primary,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.7.sp
+                Row(
+                    modifier = Modifier
+                        .width(stripWidth)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isPortrait) "CANAL" else "CANAL · 60 FPS",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = palette.primary,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp
+                        )
                     )
-                )
                 Text(
                     text = "$stepCount PAS",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -197,6 +204,9 @@ fun RackScreen(
                     totalMatrixWidth = totalMatrixWidth,
                     cellWidthPx = cellWidthPx,
                     pitchPx = pitchPx,
+                    stripWidth = stripWidth,
+                    cellHeight = cellHeight,
+                    showInlineVolume = !isPortrait,
                     scrollState = stepScrollState,
                     currentStepProvider = currentStepProvider,
                     isPlayingProvider = isPlayingProvider,
@@ -209,6 +219,7 @@ fun RackScreen(
                     onLongPressStep = { idx, stepData -> onLongPressStep(channel, idx, stepData) }
                 )
             }
+        }
         }
     }
 }
@@ -558,6 +569,9 @@ private fun ChannelRackRow(
     totalMatrixWidth: androidx.compose.ui.unit.Dp,
     cellWidthPx: Float,
     pitchPx: Float,
+    stripWidth: androidx.compose.ui.unit.Dp,
+    cellHeight: androidx.compose.ui.unit.Dp,
+    showInlineVolume: Boolean,
     scrollState: androidx.compose.foundation.ScrollState,
     currentStepProvider: () -> Int,
     isPlayingProvider: () -> Boolean,
@@ -596,18 +610,18 @@ private fun ChannelRackRow(
             .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Channel Header Strip: Audition Pad + M/S + compact Volume Slider
+        // Left Channel Header Strip: Audition Pad + M/S + optional Volume Slider
         Row(
             modifier = Modifier
-                .width(CHANNEL_STRIP_WIDTH)
-                .padding(end = 6.dp),
+                .width(stripWidth)
+                .padding(end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .height(STEP_CELL_HEIGHT)
+                    .height(cellHeight)
                     .clip(RoundedCornerShape(8.dp))
                     .background(padBg)
                     .border(
@@ -620,15 +634,15 @@ private fun ChannelRackRow(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onAudition()
                     }
-                    .padding(horizontal = 6.dp)
+                    .padding(horizontal = 5.dp)
                     .testTag("audition_${channel.id}"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .width(4.dp)
-                        .height(30.dp)
+                        .height(26.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(if (effectiveMuted) palette.textMuted else accentColor)
                 )
@@ -640,31 +654,33 @@ private fun ChannelRackRow(
                         text = channel.name,
                         style = MaterialTheme.typography.titleSmall.copy(
                             color = if (effectiveMuted) palette.textMuted else palette.textPrimary,
-                            fontSize = 11.sp
+                            fontSize = if (showInlineVolume) 11.sp else 10.sp
                         ),
-                        maxLines = 1,
+                        maxLines = if (showInlineVolume) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Slider(
-                        value = channel.volume,
-                        onValueChange = {
-                            if (!volDragging) {
-                                onBeginSliderEdit()
-                                volDragging = true
-                            }
-                            onVolumeChange(it)
-                        },
-                        onValueChangeFinished = { volDragging = false },
-                        valueRange = 0f..1.25f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(18.dp),
-                        colors = SliderDefaults.colors(
-                            thumbColor = if (effectiveMuted) palette.textMuted else accentColor,
-                            activeTrackColor = if (effectiveMuted) palette.textMuted else accentColor.copy(alpha = 0.85f),
-                            inactiveTrackColor = palette.background
+                    if (showInlineVolume) {
+                        Slider(
+                            value = channel.volume,
+                            onValueChange = {
+                                if (!volDragging) {
+                                    onBeginSliderEdit()
+                                    volDragging = true
+                                }
+                                onVolumeChange(it)
+                            },
+                            onValueChangeFinished = { volDragging = false },
+                            valueRange = 0f..1.25f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(18.dp),
+                            colors = SliderDefaults.colors(
+                                thumbColor = if (effectiveMuted) palette.textMuted else accentColor,
+                                activeTrackColor = if (effectiveMuted) palette.textMuted else accentColor.copy(alpha = 0.85f),
+                                inactiveTrackColor = palette.background
+                            )
                         )
-                    )
+                    }
                 }
             }
 
@@ -728,7 +744,7 @@ private fun ChannelRackRow(
             Canvas(
                 modifier = Modifier
                     .width(totalMatrixWidth)
-                    .height(STEP_CELL_HEIGHT)
+                    .height(cellHeight)
                     .pointerInput(channel.id, stepCount, steps, pitchPx) {
                         detectTapGestures(
                             onTap = { offset ->

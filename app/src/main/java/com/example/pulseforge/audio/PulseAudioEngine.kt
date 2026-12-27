@@ -2,6 +2,7 @@ package com.example.pulseforge.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
@@ -45,7 +46,8 @@ data class AudioTelemetrySnapshot(
     val stableBufferMode: Boolean = true,
     val renderTimeUs: Float = 0f,
     val usedMemoryMb: Int = 0,
-    val maxMemoryMb: Int = 0
+    val maxMemoryMb: Int = 0,
+    val isBluetoothOutput: Boolean = false
 )
 
 /**
@@ -111,6 +113,8 @@ class PulseAudioEngine(
     @Volatile var stableBufferMode: Boolean = true
         private set
     @Volatile var lastRenderTimeUs: Float = 0f
+        private set
+    @Volatile var isBluetoothOutput: Boolean = false
         private set
 
     // Written on audio thread, copied lazily on UI thread in readTelemetry()
@@ -246,8 +250,23 @@ class PulseAudioEngine(
             stableBufferMode = stableBufferMode,
             renderTimeUs = lastRenderTimeUs,
             usedMemoryMb = usedMb,
-            maxMemoryMb = maxMb
+            maxMemoryMb = maxMb,
+            isBluetoothOutput = isBluetoothOutput
         )
+    }
+
+    private fun detectBluetoothOutput(): Boolean {
+        val am = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return try {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { dev ->
+                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun queryNativeAudioParams(): Pair<Int, Int> {
@@ -259,7 +278,13 @@ class PulseAudioEngine(
         return sr to fpb
     }
 
-    private fun createAudioTrack(sampleRate: Int, bufferFrames: Int): AudioTrack? {
+    private fun createAudioTrack(
+        sampleRate: Int,
+        targetBufferFrames: Int,
+        capacityBufferFrames: Int,
+        stableMode: Boolean,
+        bluetoothActive: Boolean
+    ): AudioTrack? {
         val minBytes = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_STEREO,
@@ -268,10 +293,11 @@ class PulseAudioEngine(
         if (minBytes <= 0) return null
 
         val bytesPerFrame = 2 * 4 // stereo float32
-        val targetBytes = maxOf(minBytes, bufferFrames * bytesPerFrame)
+        val desiredCapacityBytes = maxOf(minBytes, capacityBufferFrames * bytesPerFrame)
+        val useLowLatency = !stableMode && !bluetoothActive
 
         return try {
-            val track = AudioTrack.Builder()
+            val builder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -286,18 +312,27 @@ class PulseAudioEngine(
                         .build()
                 )
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .setBufferSizeInBytes(targetBytes)
-                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                .build()
+                .setBufferSizeInBytes(desiredCapacityBytes)
+                .setPerformanceMode(
+                    if (useLowLatency) AudioTrack.PERFORMANCE_MODE_LOW_LATENCY
+                    else AudioTrack.PERFORMANCE_MODE_NONE
+                )
+
+            val track = builder.build()
             if (track.state == AudioTrack.STATE_INITIALIZED) {
-                engineModeLabel = "PCM Float · Basse latence"
+                track.setBufferSizeInFrames(targetBufferFrames.coerceAtLeast(minBytes / bytesPerFrame))
+                engineModeLabel = when {
+                    bluetoothActive && stableMode -> "PCM Float · Stable · Bluetooth"
+                    bluetoothActive -> "PCM Float · Tampon BT auto"
+                    stableMode -> "PCM Float · Stable"
+                    else -> "PCM Float · Basse latence"
+                }
                 track
             } else {
                 track.release()
                 null
             }
         } catch (_: Throwable) {
-            // Fallback without low-latency hint on older emulators/ROMs
             try {
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
@@ -314,10 +349,10 @@ class PulseAudioEngine(
                             .build()
                     )
                     .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(maxOf(minBytes * 2, bufferFrames * bytesPerFrame * 2))
+                    .setBufferSizeInBytes(maxOf(minBytes * 2, capacityBufferFrames * bytesPerFrame))
                     .build()
                 if (track.state == AudioTrack.STATE_INITIALIZED) {
-                    engineModeLabel = "PCM Float · Standard"
+                    engineModeLabel = if (bluetoothActive) "PCM Float · Standard · Bluetooth" else "PCM Float · Standard"
                     track
                 } else {
                     track.release()
@@ -341,16 +376,30 @@ class PulseAudioEngine(
         sampleRateHz = nativeSr
         burstFrames = nativeBurst
 
-        var bufferMultiplier = if (pendingStableMode) 4 else 2
-        val maxBufferMultiplier = 8
-        val initialBufferFrames = nativeBurst * bufferMultiplier
+        var activeStableMode = pendingStableMode
+        var activeBluetooth = detectBluetoothOutput()
+        isBluetoothOutput = activeBluetooth
+        stableBufferMode = activeStableMode
 
-        val track = createAudioTrack(nativeSr, initialBufferFrames)
-        val actualBufFrames = track?.bufferSizeInFrames ?: initialBufferFrames
-        currentBufferFrames = actualBufFrames
+        fun computeBlockFrames(stable: Boolean, bt: Boolean): Int = when {
+            bt -> 1024 // ~21.3 ms @ 48k: huge headroom for Bluetooth A2DP
+            stable -> 512 // ~10.7 ms @ 48k: silky smooth on phone speakers/wired
+            else -> nativeBurst.coerceIn(256, 512) // crisp low-latency without 4ms thrashing
+        }
 
-        val blockFrames = nativeBurst.coerceIn(128, 512)
-        val renderBuffer = FloatArray(blockFrames * 2)
+        fun computeTargetAndCapacity(stable: Boolean, bt: Boolean): Pair<Int, Int> = when {
+            bt -> 8192 to 12288 // ~170 ms target, 256 ms ceiling
+            stable -> 4096 to 8192 // ~85 ms target, 170 ms ceiling
+            else -> (nativeBurst * 4).coerceIn(1024, 2048) to (nativeBurst * 8).coerceIn(2048, 4096)
+        }
+
+        var (targetBufFrames, capacityBufFrames) = computeTargetAndCapacity(activeStableMode, activeBluetooth)
+        var track: AudioTrack? = createAudioTrack(nativeSr, targetBufFrames, capacityBufFrames, activeStableMode, activeBluetooth)
+        currentBufferFrames = track?.bufferSizeInFrames ?: targetBufFrames
+
+        val maxBlockFrames = 1024
+        var blockFrames = computeBlockFrames(activeStableMode, activeBluetooth)
+        val renderBuffer = FloatArray(maxBlockFrames * 2)
 
         val clock = SampleClock(
             sampleRate = nativeSr.toDouble(),
@@ -358,9 +407,9 @@ class PulseAudioEngine(
             swing = pendingSwing,
             stepCount = patternRef.get().stepCount
         )
-        val voices = DrumVoicePool(maxVoices = 64, sampleRate = nativeSr.toFloat())
+        val voices = DrumVoicePool(maxVoices = 32, sampleRate = nativeSr.toFloat())
         val limiter = MasterLimiter(sampleRate = nativeSr.toFloat())
-        val mixerRuntime = MixerRuntime(sampleRate = nativeSr.toFloat(), maxBlockFrames = blockFrames)
+        val mixerRuntime = MixerRuntime(sampleRate = nativeSr.toFloat(), maxBlockFrames = maxBlockFrames)
         val liveFx = LiveFxProcessor(sampleRate = nativeSr.toFloat())
         val cmdSlot = AudioCommandQueue.CommandSlot()
 
@@ -378,16 +427,50 @@ class PulseAudioEngine(
         var totalFramesRendered = 0L
         var peakLDecay = 0f
         var peakRDecay = 0f
+        var nextRouteCheckFrames = nativeSr * 2L
 
-        val blockDurationNanos = (blockFrames.toDouble() / nativeSr.toDouble()) * 1_000_000_000.0
+        var blockDurationNanos = (blockFrames.toDouble() / nativeSr.toDouble()) * 1_000_000_000.0
         var smoothedCpu = 0f
         var smoothedRenderUs = 0f
+        var needRecreateTrack = false
+
+        fun recreateTrackNow() {
+            try {
+                track?.pause()
+                track?.flush()
+                track?.release()
+            } catch (_: Throwable) {
+            }
+            val (tgt, cap) = computeTargetAndCapacity(activeStableMode, activeBluetooth)
+            targetBufFrames = tgt
+            capacityBufFrames = cap
+            blockFrames = computeBlockFrames(activeStableMode, activeBluetooth)
+            blockDurationNanos = (blockFrames.toDouble() / nativeSr.toDouble()) * 1_000_000_000.0
+            track = createAudioTrack(nativeSr, targetBufFrames, capacityBufFrames, activeStableMode, activeBluetooth)
+            currentBufferFrames = track?.bufferSizeInFrames ?: targetBufFrames
+            lastUnderruns = track?.underrunCount ?: 0
+            underrunBaseline = lastUnderruns
+            underrunCount = 0
+            track?.play()
+            needRecreateTrack = false
+        }
 
         track?.play()
 
         try {
             while (running.get()) {
                 val loopStart = System.nanoTime()
+
+                // Periodically check Bluetooth output routing changes (~every 2s)
+                if (totalFramesRendered >= nextRouteCheckFrames) {
+                    nextRouteCheckFrames = totalFramesRendered + nativeSr * 2L
+                    val btNow = detectBluetoothOutput()
+                    if (btNow != activeBluetooth) {
+                        activeBluetooth = btNow
+                        isBluetoothOutput = btNow
+                        needRecreateTrack = true
+                    }
+                }
 
                 // 1. Drain lock-free command queue (zero alloc)
                 while (commandQueue.pollInto(cmdSlot)) {
@@ -435,10 +518,9 @@ class PulseAudioEngine(
                         AudioCommandQueue.CMD_SET_BUFFER_MODE -> {
                             val stable = cmdSlot.arg0 != 0
                             stableBufferMode = stable
-                            bufferMultiplier = if (stable) 4 else 2
-                            if (track != null) {
-                                val applied = track.setBufferSizeInFrames(nativeBurst * bufferMultiplier)
-                                if (applied > 0) currentBufferFrames = applied
+                            if (stable != activeStableMode) {
+                                activeStableMode = stable
+                                needRecreateTrack = true
                             }
                         }
                         AudioCommandQueue.CMD_TRIGGER_DRUM -> {
@@ -462,6 +544,10 @@ class PulseAudioEngine(
                             )
                         }
                     }
+                }
+
+                if (needRecreateTrack) {
+                    recreateTrackNow()
                 }
 
                 // 2. Render exact block using shared DSP engine method (with full Mixer/FX/Automations)
@@ -548,29 +634,28 @@ class PulseAudioEngine(
                 lastRenderTimeUs = smoothedRenderUs
 
                 // 4. Write float PCM to AudioTrack (blocking provides exact hardware pacing)
-                if (track != null) {
-                    val written = track.write(renderBuffer, 0, blockFrames * 2, AudioTrack.WRITE_BLOCKING)
+                val activeTrack = track
+                if (activeTrack != null) {
+                    val written = activeTrack.write(renderBuffer, 0, blockFrames * 2, AudioTrack.WRITE_BLOCKING)
                     if (written < 0) {
-                        // Recover silently if device audio route changed
+                        needRecreateTrack = true
                         continue
                     }
 
-                    // Auto-adjust buffer size on underruns
-                    val currentUnderruns = track.underrunCount
+                    // Auto-adjust buffer size up to full track capacity on underruns
+                    val currentUnderruns = activeTrack.underrunCount
                     if (currentUnderruns != lastUnderruns) {
                         lastUnderruns = currentUnderruns
                         underrunCount = (currentUnderruns - underrunBaseline).coerceAtLeast(0)
-                        if (bufferMultiplier < maxBufferMultiplier) {
-                            bufferMultiplier++
-                            val desired = nativeBurst * bufferMultiplier
-                            val applied = track.setBufferSizeInFrames(desired)
+                        if (targetBufFrames < capacityBufFrames) {
+                            targetBufFrames = (targetBufFrames + 1024).coerceAtMost(capacityBufFrames)
+                            val applied = activeTrack.setBufferSizeInFrames(targetBufFrames)
                             if (applied > 0) {
                                 currentBufferFrames = applied
                             }
                         }
                     }
                 } else {
-                    // Without AudioTrack (should never happen on real Android), pace cleanly to avoid spin
                     Thread.sleep(((blockFrames * 1000L) / nativeSr).coerceAtLeast(1L))
                 }
 
@@ -662,10 +747,15 @@ class PulseAudioEngine(
             }
 
             if (!playing) {
-                for (c in 0 until chCount) {
-                    voices.renderAdditive(mixerRuntime.channelBufs[c], 0, frameCount, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = c)
-                }
-                voices.renderAdditive(mixerRuntime.metroBuf, 0, frameCount, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = -1)
+                voices.renderAdditiveAllChannels(
+                    channelBufs = mixerRuntime.channelBufs,
+                    metroBuf = mixerRuntime.metroBuf,
+                    channelActiveFlags = mixerRuntime.channelActive,
+                    startFrame = 0,
+                    frameCount = frameCount,
+                    channelMutedFlags = snapshot.channelMutedEffective,
+                    channelCount = chCount
+                )
                 mixerRuntime.processAndSum(outStereo, frameCount, snapshot, clock.bpm.toFloat())
                 limiter.processBlock(outStereo, frameCount, masterVolume)
                 return seed
@@ -677,10 +767,15 @@ class PulseAudioEngine(
                 if (triggeredStep >= 0) {
                     if (f > segmentStart) {
                         val segLen = f - segmentStart
-                        for (c in 0 until chCount) {
-                            voices.renderAdditive(mixerRuntime.channelBufs[c], segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = c)
-                        }
-                        voices.renderAdditive(mixerRuntime.metroBuf, segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = -1)
+                        voices.renderAdditiveAllChannels(
+                            channelBufs = mixerRuntime.channelBufs,
+                            metroBuf = mixerRuntime.metroBuf,
+                            channelActiveFlags = mixerRuntime.channelActive,
+                            startFrame = segmentStart,
+                            frameCount = segLen,
+                            channelMutedFlags = snapshot.channelMutedEffective,
+                            channelCount = chCount
+                        )
                         segmentStart = f
                     }
 
@@ -701,10 +796,15 @@ class PulseAudioEngine(
 
             if (frameCount > segmentStart) {
                 val segLen = frameCount - segmentStart
-                for (c in 0 until chCount) {
-                    voices.renderAdditive(mixerRuntime.channelBufs[c], segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = c)
-                }
-                voices.renderAdditive(mixerRuntime.metroBuf, segmentStart, segLen, snapshot.channelMutedEffective, snapshot.channelCount, targetChannelFilter = -1)
+                voices.renderAdditiveAllChannels(
+                    channelBufs = mixerRuntime.channelBufs,
+                    metroBuf = mixerRuntime.metroBuf,
+                    channelActiveFlags = mixerRuntime.channelActive,
+                    startFrame = segmentStart,
+                    frameCount = segLen,
+                    channelMutedFlags = snapshot.channelMutedEffective,
+                    channelCount = chCount
+                )
             }
 
             mixerRuntime.processAndSum(outStereo, frameCount, snapshot, clock.bpm.toFloat())
@@ -762,7 +862,7 @@ class PulseAudioEngine(
                 swing = project.swing,
                 stepCount = snapshot.stepCount
             )
-            val voices = DrumVoicePool(maxVoices = 64, sampleRate = sampleRate.toFloat())
+            val voices = DrumVoicePool(maxVoices = 32, sampleRate = sampleRate.toFloat())
             val limiter = MasterLimiter(sampleRate = sampleRate.toFloat())
             val mixerRuntime = MixerRuntime(sampleRate = sampleRate.toFloat(), maxBlockFrames = blockSize)
 
@@ -810,7 +910,7 @@ class PulseAudioEngine(
                 swing = project.swing,
                 stepCount = snapshot.stepCount
             )
-            val voices = DrumVoicePool(maxVoices = 64, sampleRate = sampleRate.toFloat())
+            val voices = DrumVoicePool(maxVoices = 32, sampleRate = sampleRate.toFloat())
             val limiter = MasterLimiter(sampleRate = sampleRate.toFloat())
             val mixerRuntime = MixerRuntime(sampleRate = sampleRate.toFloat(), maxBlockFrames = safeBlock)
 

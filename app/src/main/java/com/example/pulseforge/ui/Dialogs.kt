@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.model.ChannelData
@@ -249,302 +252,364 @@ fun AudioDiagnosticDialog(
         else -> palette.danger
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = palette.console,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, palette.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            val isWide = maxWidth >= 560.dp
+            val maxDialogHeight = (maxHeight - 16.dp).coerceAtLeast(280.dp)
+            val stressColor = when (stressTest.verdict) {
+                StressTestVerdict.PASS -> palette.positive
+                StressTestVerdict.WARN -> palette.danger
+                StressTestVerdict.RUNNING -> palette.secondary
+                StressTestVerdict.IDLE -> palette.textSecondary
+            }
+            val elapsedFmt = "%02d:%02d".format(stressTest.elapsedSec / 60, stressTest.elapsedSec % 60)
+            val targetFmt = "%02d:%02d".format(stressTest.targetSec / 60, stressTest.targetSec % 60)
+            val stressProgress = if (stressTest.targetSec > 0) {
+                (stressTest.elapsedSec.toFloat() / stressTest.targetSec.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            val isStable = telemetry.stableBufferMode
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.console,
                 modifier = Modifier
-                    .padding(18.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxWidth(if (isWide) 0.96f else 0.94f)
+                    .widthIn(max = 880.dp)
+                    .heightIn(max = maxDialogHeight)
+                    .border(1.dp, palette.primary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.GraphicEq,
-                        contentDescription = null,
-                        tint = palette.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.diag_title),
-                        style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
-                    )
-                }
-
-                // Underrun health banner
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (zeroUnderruns) palette.positive.copy(alpha = 0.14f) else palette.danger.copy(alpha = 0.16f)
-                        )
-                        .border(
-                            1.dp,
-                            if (zeroUnderruns) palette.positive.copy(alpha = 0.5f) else palette.danger.copy(alpha = 0.6f),
-                            RoundedCornerShape(10.dp)
-                        )
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (zeroUnderruns) palette.positive else palette.danger)
-                    )
-                    Text(
-                        text = if (zeroUnderruns) {
-                            "Signal stable · 0 décrochage détecté"
-                        } else {
-                            "${telemetry.underrunCount} décrochage(s) · Tampon ajusté auto"
-                        },
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (zeroUnderruns) palette.positive else palette.danger,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                }
-
-                // Visual CPU load bar
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(palette.surface)
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Header row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = "Charge DSP (objectif < 50 %)",
-                            style = MaterialTheme.typography.bodySmall.copy(color = palette.textSecondary)
-                        )
-                        Text(
-                            text = "%.1f %% · %.0f µs".format(telemetry.cpuLoadPercent, telemetry.renderTimeUs),
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = cpuColor,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JetBrainsMonoFontFamily
-                            )
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(palette.background)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth((telemetry.cpuLoadPercent / 100f).coerceIn(0.02f, 1f))
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(cpuColor)
-                        )
-                    }
-                }
-
-                // Stable vs Low-latency mode selector
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val isStable = telemetry.stableBufferMode
-                    OutlinedButton(
-                        onClick = { onSelectStableMode(true) },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (isStable) palette.primary.copy(alpha = 0.22f) else Color.Transparent,
-                            contentColor = if (isStable) palette.primary else palette.textSecondary
-                        ),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("diag_mode_stable")
-                    ) {
-                        Text("Stable (4×)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = { onSelectStableMode(false) },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (!isStable) palette.secondary.copy(alpha = 0.22f) else Color.Transparent,
-                            contentColor = if (!isStable) palette.secondary else palette.textSecondary
-                        ),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("diag_mode_low_latency")
-                    ) {
-                        Text("Faible latence (2×)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
-
-                DiagRow(stringResource(R.string.diag_backend), telemetry.engineModeLabel, palette.primary)
-                DiagRow(stringResource(R.string.diag_sample_rate), "${telemetry.sampleRateHz} Hz", palette.textPrimary)
-                DiagRow(stringResource(R.string.diag_buffer_size), "${telemetry.bufferFrames} frames (burst ${telemetry.burstFrames})", palette.textPrimary)
-                DiagRow(stringResource(R.string.diag_latency), "%.1f ms".format(telemetry.estimatedLatencyMs), palette.secondary)
-                DiagRow(stringResource(R.string.diag_underruns), "${telemetry.underrunCount}", if (zeroUnderruns) palette.positive else palette.danger)
-                DiagRow(stringResource(R.string.diag_voices), "${telemetry.activeVoices} / 64", palette.primary)
-                DiagRow("Mémoire JVM", "${telemetry.usedMemoryMb} / ${telemetry.maxMemoryMb} Mo", palette.textPrimary)
-                DiagRow(stringResource(R.string.diag_uptime), uptimeStr, palette.textPrimary)
-
-                // 5-Minute Stress Test Card
-                val stressColor = when (stressTest.verdict) {
-                    StressTestVerdict.PASS -> palette.positive
-                    StressTestVerdict.WARN -> palette.danger
-                    StressTestVerdict.RUNNING -> palette.secondary
-                    StressTestVerdict.IDLE -> palette.textSecondary
-                }
-                val elapsedFmt = "%02d:%02d".format(stressTest.elapsedSec / 60, stressTest.elapsedSec % 60)
-                val targetFmt = "%02d:%02d".format(stressTest.targetSec / 60, stressTest.targetSec % 60)
-                val stressProgress = if (stressTest.targetSec > 0) {
-                    (stressTest.elapsedSec.toFloat() / stressTest.targetSec.toFloat()).coerceIn(0f, 1f)
-                } else 0f
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.surface)
-                        .border(1.dp, stressColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Test de charge 5 min",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        Text(
-                            text = "$elapsedFmt / $targetFmt",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = stressColor,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { stressProgress },
-                        color = stressColor,
-                        trackColor = palette.background,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                    )
-                    Text(
-                        text = stressTest.verdict.label,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = stressColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                    )
-                    if (stressTest.elapsedSec > 0 || stressTest.isRunning) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(
-                                text = "Moy %.1f%% · Max %.1f%%".format(stressTest.avgCpuPct, stressTest.maxCpuPct),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = palette.textSecondary,
-                                    fontFamily = JetBrainsMonoFontFamily
-                                )
+                            Icon(
+                                imageVector = Icons.Filled.GraphicEq,
+                                contentDescription = null,
+                                tint = palette.primary
                             )
                             Text(
-                                text = "ΔXRun ${stressTest.underrunsDuringTest} · V ${stressTest.maxVoices} · ${stressTest.peakMemoryMb} Mo",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    color = palette.textSecondary,
-                                    fontFamily = JetBrainsMonoFontFamily
+                                text = stringResource(R.string.diag_title),
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold
                                 )
                             )
                         }
+                        if (telemetry.isBluetoothOutput) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.secondary.copy(alpha = 0.2f))
+                                    .border(1.dp, palette.secondary, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "Bluetooth · Tampon étendu",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.secondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
                     }
-                    Button(
-                        onClick = { if (stressTest.isRunning) onStopStressTest() else onStartStressTest() },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (stressTest.isRunning) palette.danger else palette.primary,
-                            contentColor = palette.background
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("diag_stress_test_button")
-                    ) {
-                        Text(
-                            text = if (stressTest.isRunning) "Arrêter le test 5 min" else "Démarrer le test 5 min",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
 
-                // Test sinus & recovery controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = onToggleTestTone,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (telemetry.testToneActive) palette.danger else palette.secondary,
-                            contentColor = palette.background
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("diag_test_sine_button")
-                    ) {
-                        Text(
-                            text = if (telemetry.testToneActive) "Stop sinus" else "Test sinus 440Hz",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onResetUnderruns,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("diag_reset_underruns_button")
-                    ) {
-                        Text("RAZ compteurs", fontSize = 12.sp, color = palette.textPrimary)
-                    }
-                }
+                    val healthAndCpuContent: @Composable () -> Unit = {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            // Underrun health banner
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (zeroUnderruns) palette.positive.copy(alpha = 0.14f) else palette.danger.copy(alpha = 0.16f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (zeroUnderruns) palette.positive.copy(alpha = 0.5f) else palette.danger.copy(alpha = 0.6f),
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(if (zeroUnderruns) palette.positive else palette.danger)
+                                )
+                                Text(
+                                    text = if (zeroUnderruns) {
+                                        "Signal stable · 0 décrochage détecté"
+                                    } else {
+                                        "${telemetry.underrunCount} décrochage(s) · Tampon élargi auto"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = if (zeroUnderruns) palette.positive else palette.danger,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                ) {
-                    OutlinedButton(
-                        onClick = onPanicAudio,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger),
-                        modifier = Modifier.height(48.dp).testTag("diag_panic_button")
-                    ) {
-                        Text("Panic audio", fontWeight = FontWeight.Bold)
+                            // Visual CPU load bar
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.surface)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Charge DSP (cible < 50 %)",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = palette.textSecondary)
+                                    )
+                                    Text(
+                                        text = "%.1f %% · %.0f µs".format(telemetry.cpuLoadPercent, telemetry.renderTimeUs),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            color = cpuColor,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = JetBrainsMonoFontFamily
+                                        )
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(palette.background)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth((telemetry.cpuLoadPercent / 100f).coerceIn(0.02f, 1f))
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(cpuColor)
+                                    )
+                                }
+                            }
+
+                            // Stable vs Low-latency mode selector
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onSelectStableMode(true) },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (isStable) palette.primary.copy(alpha = 0.22f) else Color.Transparent,
+                                        contentColor = if (isStable) palette.primary else palette.textSecondary
+                                    ),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("diag_mode_stable")
+                                ) {
+                                    Text("Stable (recommandé)", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { onSelectStableMode(false) },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (!isStable) palette.secondary.copy(alpha = 0.22f) else Color.Transparent,
+                                        contentColor = if (!isStable) palette.secondary else palette.textSecondary
+                                    ),
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("diag_mode_low_latency")
+                                ) {
+                                    Text("Basse latence", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                }
+                            }
+
+                            if (!isStable && telemetry.isBluetoothOutput) {
+                                Text(
+                                    text = "⚠ Bluetooth actif : le moteur applique automatiquement un tampon sécurisé pour éviter les craquements.",
+                                    style = MaterialTheme.typography.labelSmall.copy(color = palette.secondary)
+                                )
+                            }
+
+                            DiagRow(stringResource(R.string.diag_backend), telemetry.engineModeLabel, palette.primary)
+                            DiagRow(stringResource(R.string.diag_sample_rate), "${telemetry.sampleRateHz} Hz", palette.textPrimary)
+                            DiagRow(stringResource(R.string.diag_buffer_size), "${telemetry.bufferFrames} frames (burst ${telemetry.burstFrames})", palette.textPrimary)
+                            DiagRow(stringResource(R.string.diag_latency), "%.1f ms".format(telemetry.estimatedLatencyMs), palette.secondary)
+                        }
                     }
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.primary,
-                            contentColor = palette.background
-                        ),
-                        modifier = Modifier.height(48.dp)
+
+                    val rightPanelContent: @Composable () -> Unit = {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            DiagRow(stringResource(R.string.diag_underruns), "${telemetry.underrunCount}", if (zeroUnderruns) palette.positive else palette.danger)
+                            DiagRow(stringResource(R.string.diag_voices), "${telemetry.activeVoices} / 32", palette.primary)
+                            DiagRow("Mémoire JVM", "${telemetry.usedMemoryMb} / ${telemetry.maxMemoryMb} Mo", palette.textPrimary)
+                            DiagRow(stringResource(R.string.diag_uptime), uptimeStr, palette.textPrimary)
+
+                            // 5-Minute Stress Test Card
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.surface)
+                                    .border(1.dp, stressColor.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Test de charge 5 min",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                    Text(
+                                        text = "$elapsedFmt / $targetFmt",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = stressColor,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                }
+                                LinearProgressIndicator(
+                                    progress = { stressProgress },
+                                    color = stressColor,
+                                    trackColor = palette.background,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                )
+                                Text(
+                                    text = stressTest.verdict.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = stressColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                                if (stressTest.elapsedSec > 0 || stressTest.isRunning) {
+                                    Text(
+                                        text = "Moy %.1f%% · Max %.1f%% · ΔXRun ${stressTest.underrunsDuringTest} · V ${stressTest.maxVoices}".format(
+                                            stressTest.avgCpuPct, stressTest.maxCpuPct
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = palette.textSecondary,
+                                            fontFamily = JetBrainsMonoFontFamily
+                                        )
+                                    )
+                                }
+                                Button(
+                                    onClick = { if (stressTest.isRunning) onStopStressTest() else onStartStressTest() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (stressTest.isRunning) palette.danger else palette.primary,
+                                        contentColor = palette.background
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("diag_stress_test_button")
+                                ) {
+                                    Text(
+                                        text = if (stressTest.isRunning) "Arrêter le test 5 min" else "Démarrer le test 5 min",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            // Test sinus & recovery controls
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onToggleTestTone,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (telemetry.testToneActive) palette.danger else palette.secondary,
+                                        contentColor = palette.background
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("diag_test_sine_button")
+                                ) {
+                                    Text(
+                                        text = if (telemetry.testToneActive) "Stop sinus" else "Sinus 440Hz",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onResetUnderruns,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("diag_reset_underruns_button")
+                                ) {
+                                    Text("RAZ compteurs", fontSize = 11.sp, color = palette.textPrimary, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    if (isWide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Box(modifier = Modifier.weight(1.05f)) { healthAndCpuContent() }
+                            Box(modifier = Modifier.weight(1f)) { rightPanelContent() }
+                        }
+                    } else {
+                        healthAndCpuContent()
+                        rightPanelContent()
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                     ) {
-                        Text(stringResource(R.string.step_editor_close), fontWeight = FontWeight.Bold)
+                        OutlinedButton(
+                            onClick = onPanicAudio,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.danger),
+                            modifier = Modifier.height(48.dp).testTag("diag_panic_button")
+                        ) {
+                            Text("Panic audio", fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.background
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text(stringResource(R.string.step_editor_close), fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -554,24 +619,26 @@ fun AudioDiagnosticDialog(
 
 @Composable
 private fun DiagRow(label: String, value: String, valueColor: Color) {
+    val palette = com.example.ui.theme.LocalStudioPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(RackSurface)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .background(palette.surface)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary)
+            style = MaterialTheme.typography.bodySmall.copy(color = palette.textSecondary, fontSize = 11.sp)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.labelMedium.copy(
                 color = valueColor,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp
             )
         )
     }

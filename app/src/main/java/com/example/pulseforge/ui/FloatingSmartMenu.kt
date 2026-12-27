@@ -1,0 +1,833 @@
+package com.example.pulseforge.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BluetoothAudio
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Piano
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.pulseforge.ai.QuickActionDef
+import com.example.pulseforge.audio.AiChainPreset
+import com.example.pulseforge.audio.AudioTelemetrySnapshot
+import com.example.pulseforge.audio.StudioPresets
+import com.example.ui.theme.LocalStudioPalette
+import com.example.ui.theme.StudioThemePreset
+import com.example.ui.theme.paletteForTheme
+import kotlin.math.roundToInt
+
+/**
+ * Adaptive Intelligent Floating AI Menu overlay.
+ *
+ * - Landscape (`maxWidth >= 560.dp`): docks cleanly as a floating right-side console drawer so
+ *   the left workspace remains visible.
+ * - Portrait (`maxWidth < 560.dp`): expands as a smooth bottom sheet with quick thumb access.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun FloatingSmartMenuOverlay(
+    visible: Boolean,
+    activeTabLabel: String,
+    bpm: Float,
+    telemetry: AudioTelemetrySnapshot,
+    activeTheme: StudioThemePreset,
+    hasPendingAiProposal: Boolean,
+    compactWorkspace: Boolean,
+    contextualActions: List<ContextualActionItem>,
+    aiQuickActions: List<QuickActionDef>,
+    onDismiss: () -> Unit,
+    onSendAiPrompt: (String) -> Unit,
+    onRunChainPreset: (AiChainPreset) -> Unit,
+    onTriggerQuickAction: (QuickActionDef) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onAdjustBpm: (Float) -> Unit,
+    onSetBpmPreset: (Float) -> Unit,
+    onSelectStableMode: (Boolean) -> Unit,
+    onToggleCompactWorkspace: () -> Unit,
+    onSelectTheme: (StudioThemePreset) -> Unit,
+    onOpenDiagnostic: () -> Unit,
+    onOpenExport: () -> Unit,
+    onOpenMidi: () -> Unit,
+    onOpenAiTab: () -> Unit,
+    onOpenProvidersTab: () -> Unit,
+    onOpenHelp: () -> Unit,
+    onPanicAudio: () -> Unit
+) {
+    BackHandler(enabled = visible) { onDismiss() }
+
+    val palette = LocalStudioPalette.current
+    var promptText by remember { mutableStateOf("") }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWide = maxWidth >= 560.dp
+        val sheetMaxH = (maxHeight * 0.84f).coerceAtLeast(280.dp)
+
+        // Dimmed backdrop
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.50f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss
+                    )
+                    .testTag("smart_menu_backdrop")
+            )
+        }
+
+        val menuContent: @Composable () -> Unit = {
+            Surface(
+                shape = RoundedCornerShape(
+                    topStart = 20.dp,
+                    topEnd = if (isWide) 0.dp else 20.dp,
+                    bottomStart = if (isWide) 20.dp else 0.dp,
+                    bottomEnd = 0.dp
+                ),
+                color = palette.console,
+                tonalElevation = 10.dp,
+                modifier = Modifier
+                    .border(
+                        width = 1.5.dp,
+                        brush = Brush.linearGradient(listOf(palette.primary, palette.secondary)),
+                        shape = RoundedCornerShape(
+                            topStart = 20.dp,
+                            topEnd = if (isWide) 0.dp else 20.dp,
+                            bottomStart = if (isWide) 20.dp else 0.dp,
+                            bottomEnd = 0.dp
+                        )
+                    )
+                    .then(
+                        if (isWide) {
+                            Modifier
+                                .widthIn(min = 320.dp, max = 420.dp)
+                                .fillMaxHeight(0.96f)
+                                .padding(end = 4.dp)
+                        } else {
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = sheetMaxH)
+                        }
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Header
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                palette.primary.copy(alpha = 0.25f),
+                                                palette.secondary.copy(alpha = 0.25f)
+                                            )
+                                        )
+                                    )
+                                    .border(1.dp, palette.primary, RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Menu Intelligent · IA",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val audioBadge = buildString {
+                                    if (telemetry.isBluetoothOutput) append("BT · ")
+                                    append(if (telemetry.stableBufferMode) "Stable" else "Latence")
+                                    append(" · ${telemetry.estimatedLatencyMs.roundToInt()}ms · ${telemetry.cpuLoadPercent.roundToInt()}%")
+                                }
+                                Text(
+                                    text = "$activeTabLabel · $audioBadge",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (telemetry.underrunCount > 0) palette.danger else palette.secondary,
+                                        fontSize = 10.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("smart_menu_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Fermer le menu intelligent",
+                                tint = palette.textSecondary
+                            )
+                        }
+                    }
+
+                    // Instant AI Prompt Box
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = promptText,
+                            onValueChange = { promptText = it },
+                            placeholder = {
+                                Text(
+                                    text = "Demander à l'IA (ex: Groove Raï, fill, mix)…",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = palette.textMuted),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.primary,
+                                unfocusedBorderColor = palette.border,
+                                focusedTextColor = palette.textPrimary,
+                                unfocusedTextColor = palette.textPrimary,
+                                cursorColor = palette.primary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("floating_ai_prompt_input")
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.primary)
+                                .clickable {
+                                    val clean = promptText.trim()
+                                    if (clean.isNotEmpty()) {
+                                        onSendAiPrompt(clean)
+                                        promptText = ""
+                                        onDismiss()
+                                    } else {
+                                        onOpenAiTab()
+                                        onDismiss()
+                                    }
+                                }
+                                .testTag("floating_ai_send_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Envoyer la demande à l'IA",
+                                tint = palette.background,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    if (hasPendingAiProposal) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.secondary.copy(alpha = 0.16f))
+                                .border(1.dp, palette.secondary, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onOpenAiTab()
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = "Proposition IA prête — toucher pour prévisualiser & appliquer",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = palette.secondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+
+                    // Contextual actions for active tab
+                    if (contextualActions.isNotEmpty()) {
+                        MenuSectionTitle("ACTIONS POUR $activeTabLabel", Icons.Filled.Bolt, palette.secondary)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            contextualActions.take(6).forEach { item ->
+                                val accent = if (item.accentSecondary) palette.secondary else palette.primary
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .padding(vertical = 5.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(accent.copy(alpha = 0.13f))
+                                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                                        .clickable {
+                                            item.onExecute()
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 10.dp)
+                                        .testTag("smart_ctx_${item.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = item.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick AI Styles & Generators
+                    if (aiQuickActions.isNotEmpty()) {
+                        MenuSectionTitle("STYLES & GÉNÉRATEURS IA", Icons.Filled.AutoAwesome, palette.primary)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            aiQuickActions.forEach { action ->
+                                Row(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .padding(vertical = 5.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(palette.surfaceElevated)
+                                        .border(1.dp, palette.primary.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                        .clickable {
+                                            onTriggerQuickAction(action)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 10.dp)
+                                        .testTag("smart_ai_${action.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = action.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Chained AI recipes (1 Undo)
+                    MenuSectionTitle("RECETTES IA CHAÎNÉES (1 UNDO)", Icons.Filled.AutoAwesome, palette.secondary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StudioPresets.aiChainPresets.forEach { chain ->
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 5.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(palette.secondary.copy(alpha = 0.14f))
+                                    .border(1.dp, palette.secondary.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
+                                    .clickable {
+                                        onRunChainPreset(chain)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("smart_chain_${chain.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "⛓ ${chain.label}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.secondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Live Studio Controls: Play/Pause, BPM, Audio Buffer Mode, Compact Toggle
+                    MenuSectionTitle("CONTRÔLES RAPIDES STUDIO", Icons.Filled.Speed, palette.primary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (telemetry.isPlaying) palette.secondary else palette.surfaceElevated)
+                                .border(1.dp, palette.secondary, RoundedCornerShape(10.dp))
+                                .clickable(onClick = onTogglePlayPause)
+                                .padding(horizontal = 12.dp)
+                                .testTag("smart_play_pause_button"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (telemetry.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (telemetry.isPlaying) "Pause" else "Lecture",
+                                tint = if (telemetry.isPlaying) palette.background else palette.secondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (telemetry.isPlaying) "Pause" else "Lire",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (telemetry.isPlaying) palette.background else palette.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(10.dp)),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            IconButton(onClick = { onAdjustBpm(-2f) }) {
+                                Icon(Icons.Filled.Remove, contentDescription = "BPM -2", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+                            }
+                            Text(
+                                text = "${bpm.roundToInt()} BPM",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = palette.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            IconButton(onClick = { onAdjustBpm(2f) }) {
+                                Icon(Icons.Filled.Add, contentDescription = "BPM +2", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(95f, 113f, 124f, 128f, 140f, 145f).forEach { preset ->
+                            val isAct = kotlin.math.abs(bpm - preset) < 1f
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 6.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isAct) palette.primary else palette.surface)
+                                    .border(1.dp, if (isAct) palette.primary else palette.border, RoundedCornerShape(8.dp))
+                                    .clickable { onSetBpmPreset(preset) }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${preset.toInt()}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (isAct) palette.background else palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Audio stability + Workspace Focus mode pills
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val stable = telemetry.stableBufferMode
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (stable) palette.positive.copy(alpha = 0.16f) else palette.surface)
+                                .border(1.dp, if (stable) palette.positive else palette.border, RoundedCornerShape(10.dp))
+                                .clickable { onSelectStableMode(!stable) }
+                                .padding(horizontal = 8.dp)
+                                .testTag("smart_audio_mode_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (telemetry.isBluetoothOutput) Icons.Filled.BluetoothAudio else Icons.Filled.GraphicEq,
+                                contentDescription = "Mode audio",
+                                tint = if (stable) palette.positive else palette.secondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (stable) "Audio Stable" else "Basse latence",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (stable) palette.positive else palette.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (compactWorkspace) palette.primary.copy(alpha = 0.18f) else palette.surface)
+                                .border(1.dp, if (compactWorkspace) palette.primary else palette.border, RoundedCornerShape(10.dp))
+                                .clickable { onToggleCompactWorkspace() }
+                                .padding(horizontal = 8.dp)
+                                .testTag("smart_compact_toggle"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (compactWorkspace) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                                contentDescription = "Mode confort",
+                                tint = if (compactWorkspace) palette.primary else palette.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (compactWorkspace) "Barre masquée" else "Mode confort",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (compactWorkspace) palette.primary else palette.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // 8 Themes color swatches
+                    MenuSectionTitle("THÈME STUDIO (8)", Icons.Filled.Palette, palette.secondary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StudioThemePreset.entries.forEach { preset ->
+                            val p = paletteForTheme(preset)
+                            val selected = preset == activeTheme
+                            Row(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 5.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) p.primary.copy(alpha = 0.22f) else palette.surface)
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) p.primary else palette.border,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onSelectTheme(preset) }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("smart_theme_${preset.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(p.primary))
+                                Box(Modifier.size(10.dp).clip(CircleShape).background(p.secondary))
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (selected) p.primary else palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Direct Utility Jumps
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SmartToolChip("Diag & 5 min", Icons.Filled.GraphicEq, palette.positive) {
+                            onDismiss(); onOpenDiagnostic()
+                        }
+                        SmartToolChip("Exporter", Icons.Filled.Download, palette.secondary) {
+                            onDismiss(); onOpenExport()
+                        }
+                        SmartToolChip("MIDI", Icons.Filled.Piano, palette.primary) {
+                            onDismiss(); onOpenMidi()
+                        }
+                        SmartToolChip("Chat IA", Icons.Filled.AutoAwesome, palette.primary) {
+                            onDismiss(); onOpenAiTab()
+                        }
+                        SmartToolChip("Fournisseurs", Icons.Filled.Hub, palette.textSecondary) {
+                            onDismiss(); onOpenProvidersTab()
+                        }
+                        SmartToolChip("Aide", Icons.AutoMirrored.Filled.HelpOutline, palette.secondary) {
+                            onDismiss(); onOpenHelp()
+                        }
+                        SmartToolChip("Panic Audio", Icons.Filled.PowerSettingsNew, palette.danger) {
+                            onPanicAudio(); onDismiss()
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+        }
+
+        if (isWide) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
+                menuContent()
+            }
+        } else {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                menuContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun SmartFloatingTriggerButton(
+    hasPendingProposal: Boolean,
+    hasAudioAlert: Boolean,
+    menuOpen: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalStudioPalette.current
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(
+                    if (menuOpen) {
+                        Brush.linearGradient(listOf(palette.primary, palette.secondary))
+                    } else {
+                        Brush.linearGradient(listOf(palette.console, palette.surfaceElevated))
+                    }
+                )
+                .border(
+                    width = 1.8.dp,
+                    brush = Brush.linearGradient(
+                        if (hasAudioAlert) listOf(palette.danger, palette.secondary)
+                        else listOf(palette.primary, palette.secondary)
+                    ),
+                    shape = RoundedCornerShape(16.dp)
+                )
+                .clickable(onClick = onClick)
+                .testTag("ai_fab_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (menuOpen) Icons.Filled.Close else Icons.Filled.AutoAwesome,
+                contentDescription = if (menuOpen) "Fermer le menu intelligent IA" else "Ouvrir le menu intelligent IA",
+                tint = if (menuOpen) palette.background else palette.primary,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        if (!menuOpen && (hasPendingProposal || hasAudioAlert)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(13.dp)
+                    .clip(CircleShape)
+                    .background(if (hasAudioAlert) palette.danger else palette.secondary)
+                    .border(2.dp, palette.background, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MenuSectionTitle(title: String, icon: ImageVector, color: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = color,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.7.sp,
+                fontSize = 10.sp
+            )
+        )
+    }
+}
+
+@Composable
+private fun SmartToolChip(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    val palette = LocalStudioPalette.current
+    Row(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .height(48.dp)
+            .padding(vertical = 5.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(palette.surface)
+            .border(1.dp, tint.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(15.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                color = palette.textPrimary,
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1
+        )
+    }
+}
