@@ -121,6 +121,33 @@ object StudioPresets {
             mixerPreset = MixerConsolePreset.VOCAL_CLEAR,
             includeFilterAutomation = true,
             includeFill = false
+        ),
+        AiChainPreset(
+            id = "chain_afro_groove",
+            label = "Afro Groove",
+            subtitle = "108 BPM + Rimshot syncopé + Stéréo Large + Fill",
+            stylePrompt = "Fais un groove afrobeat dansant à 108 BPM avec rimshot syncopé",
+            mixerPreset = MixerConsolePreset.WIDE_STEREO,
+            includeFilterAutomation = true,
+            includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_boombap_dusty",
+            label = "Boom Bap Vinyl",
+            subtitle = "90 BPM + Gros swing + Bus Chaleureux + Fill",
+            stylePrompt = "Fais un beat boom bap old-school à 90 BPM avec gros swing et snare claquante",
+            mixerPreset = MixerConsolePreset.WARM_BUS,
+            includeFilterAutomation = false,
+            includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_reggaeton_club",
+            label = "Reggaeton Club",
+            subtitle = "96 BPM + Dembow + Club & Sub + Filtre",
+            stylePrompt = "Fais un dembow reggaeton à 96 BPM avec snare syncopé et basse ronde",
+            mixerPreset = MixerConsolePreset.CLUB_SUB,
+            includeFilterAutomation = true,
+            includeFill = true
         )
     )
 

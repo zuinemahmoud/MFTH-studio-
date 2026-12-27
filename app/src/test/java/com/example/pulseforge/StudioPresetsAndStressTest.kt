@@ -59,7 +59,7 @@ class StudioPresetsAndStressTest {
         val project = PulseForgeProject.createDefault()
 
         assertTrue("Expected 6 mixer presets", MixerConsolePreset.entries.size >= 6)
-        assertTrue("Expected 7 chained AI presets", StudioPresets.aiChainPresets.size >= 7)
+        assertTrue("Expected 10 chained AI presets", StudioPresets.aiChainPresets.size >= 10)
         StudioPresets.aiChainPresets.forEach { preset ->
             val proposal = LocalAlgorithmicGenerator.generateChainWorkflow(preset, project)
             assertTrue("Commands non-empty for ${preset.id}", proposal.commands.isNotEmpty())
@@ -74,9 +74,9 @@ class StudioPresetsAndStressTest {
     }
 
     @Test
-    fun allEightStudioThemesRoundTripById() {
+    fun allTenStudioThemesRoundTripById() {
         val entries = com.example.ui.theme.StudioThemePreset.entries
-        assertEquals("Expected 8 studio themes", 8, entries.size)
+        assertEquals("Expected 10 studio themes", 10, entries.size)
         entries.forEach { theme ->
             val parsed = com.example.ui.theme.StudioThemePreset.fromId(theme.id)
             assertEquals(theme, parsed)

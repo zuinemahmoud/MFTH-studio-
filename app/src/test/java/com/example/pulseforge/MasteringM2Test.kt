@@ -22,12 +22,13 @@ import kotlin.math.sin
 
 class MasteringM2Test {
 
+    private val testJson = Json { ignoreUnknownKeys = true }
+
     @Test
     fun targetsJson_containsAllRequiredPlatformsAndValidBounds() {
         val file = File("src/main/assets/mastering_targets.json")
         assertTrue("assets/mastering_targets.json must exist", file.exists())
-        val targets = Json { ignoreUnknownKeys = true }
-            .decodeFromString<List<MasteringTarget>>(file.readText())
+        val targets = testJson.decodeFromString<List<MasteringTarget>>(file.readText())
         assertTrue("Must contain at least 20 standards, got ${targets.size}", targets.size >= 20)
         val ids = targets.map { it.id }.toSet()
         listOf(

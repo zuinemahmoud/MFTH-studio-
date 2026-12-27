@@ -38,7 +38,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BluetoothAudio
@@ -48,6 +50,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
@@ -55,7 +59,9 @@ import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.audio.AiChainPreset
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
+import com.example.pulseforge.audio.MixerConsolePreset
 import com.example.pulseforge.audio.StudioPresets
 import com.example.ui.theme.LocalStudioPalette
 import com.example.ui.theme.StudioThemePreset
@@ -100,24 +107,33 @@ import kotlin.math.roundToInt
 @Composable
 fun FloatingSmartMenuOverlay(
     visible: Boolean,
+    activeTabId: String = "rack",
     activeTabLabel: String,
     bpm: Float,
     telemetry: AudioTelemetrySnapshot,
     activeTheme: StudioThemePreset,
     hasPendingAiProposal: Boolean,
     compactWorkspace: Boolean,
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
     contextualActions: List<ContextualActionItem>,
     aiQuickActions: List<QuickActionDef>,
     onDismiss: () -> Unit,
     onSendAiPrompt: (String) -> Unit,
     onRunChainPreset: (AiChainPreset) -> Unit,
     onTriggerQuickAction: (QuickActionDef) -> Unit,
+    onApplyMixerPreset: (MixerConsolePreset) -> Unit = {},
+    onNavigateTab: (String) -> Unit = {},
     onTogglePlayPause: () -> Unit,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     onAdjustBpm: (Float) -> Unit,
     onSetBpmPreset: (Float) -> Unit,
     onSelectStableMode: (Boolean) -> Unit,
+    onAutoHealAudio: () -> Unit = {},
     onToggleCompactWorkspace: () -> Unit,
     onSelectTheme: (StudioThemePreset) -> Unit,
+    onSaveNow: () -> Unit = {},
     onOpenDiagnostic: () -> Unit,
     onOpenExport: () -> Unit,
     onOpenMidi: () -> Unit,
@@ -350,6 +366,63 @@ fun FloatingSmartMenuOverlay(
                         }
                     }
 
+                    // Smart Audio Auto-Heal Banner when underruns occur or Bluetooth runs Low Latency
+                    val needsAudioHeal = telemetry.underrunCount > 0 || (telemetry.isBluetoothOutput && !telemetry.stableBufferMode)
+                    if (needsAudioHeal) {
+                        val reasonText = when {
+                            telemetry.underrunCount > 0 && telemetry.isBluetoothOutput ->
+                                "${telemetry.underrunCount} décrochage(s) sur Bluetooth — activer Stable"
+                            telemetry.underrunCount > 0 ->
+                                "${telemetry.underrunCount} décrochage(s) audio — stabiliser le moteur"
+                            else ->
+                                "Sortie Bluetooth détectée — mode Stable recommandé"
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.danger.copy(alpha = 0.14f))
+                                .border(1.dp, palette.danger.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                                .clickable { onAutoHealAudio() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                .testTag("smart_audio_auto_heal_banner"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Healing,
+                                contentDescription = "Optimiser le moteur audio",
+                                tint = palette.danger,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Auto-réparation audio (1 tap)",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.danger,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                                Text(
+                                    text = reasonText,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.textSecondary,
+                                        fontSize = 10.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "Corriger",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = palette.positive,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+
                     // Contextual actions for active tab
                     if (contextualActions.isNotEmpty()) {
                         MenuSectionTitle("ACTIONS POUR $activeTabLabel", Icons.Filled.Bolt, palette.secondary)
@@ -470,6 +543,43 @@ fun FloatingSmartMenuOverlay(
                         }
                     }
 
+                    // 1-tap Mixer Console Presets
+                    MenuSectionTitle("PRESETS MIXEUR RAPIDES", Icons.Filled.Tune, palette.primary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MixerConsolePreset.entries.forEach { preset ->
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 5.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(palette.surface)
+                                    .border(1.dp, palette.primary.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                                    .clickable {
+                                        onApplyMixerPreset(preset)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("smart_mixer_${preset.id}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
                     // Live Studio Controls: Play/Pause, BPM, Audio Buffer Mode, Compact Toggle
                     MenuSectionTitle("CONTRÔLES RAPIDES STUDIO", Icons.Filled.Speed, palette.primary)
                     Row(
@@ -523,7 +633,8 @@ fun FloatingSmartMenuOverlay(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     color = palette.primary,
                                     fontWeight = FontWeight.Bold
-                                )
+                                ),
+                                maxLines = 1
                             )
                             IconButton(onClick = { onAdjustBpm(2f) }) {
                                 Icon(Icons.Filled.Add, contentDescription = "BPM +2", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
@@ -532,32 +643,73 @@ fun FloatingSmartMenuOverlay(
                     }
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(95f, 113f, 124f, 128f, 140f, 145f).forEach { preset ->
-                            val isAct = kotlin.math.abs(bpm - preset) < 1f
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(48.dp)
-                                    .padding(vertical = 6.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isAct) palette.primary else palette.surface)
-                                    .border(1.dp, if (isAct) palette.primary else palette.border, RoundedCornerShape(8.dp))
-                                    .clickable { onSetBpmPreset(preset) }
-                                    .padding(horizontal = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${preset.toInt()}",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = if (isAct) palette.background else palette.textPrimary,
-                                        fontWeight = FontWeight.Bold
+                        IconButton(
+                            onClick = onUndo,
+                            enabled = canUndo,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surface)
+                                .border(1.dp, if (canUndo) palette.border else palette.borderSubtle, RoundedCornerShape(10.dp))
+                                .testTag("smart_undo_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Undo,
+                                contentDescription = "Annuler (Undo)",
+                                tint = if (canUndo) palette.textPrimary else palette.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onRedo,
+                            enabled = canRedo,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.surface)
+                                .border(1.dp, if (canRedo) palette.border else palette.borderSubtle, RoundedCornerShape(10.dp))
+                                .testTag("smart_redo_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Redo,
+                                contentDescription = "Rétablir (Redo)",
+                                tint = if (canRedo) palette.textPrimary else palette.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(95f, 113f, 124f, 128f, 140f, 145f).forEach { preset ->
+                                val isAct = kotlin.math.abs(bpm - preset) < 1f
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .padding(vertical = 6.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isAct) palette.primary else palette.surface)
+                                        .border(1.dp, if (isAct) palette.primary else palette.border, RoundedCornerShape(8.dp))
+                                        .clickable { onSetBpmPreset(preset) }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${preset.toInt()}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = if (isAct) palette.background else palette.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        maxLines = 1
                                     )
-                                )
+                                }
                             }
                         }
                     }
@@ -629,8 +781,8 @@ fun FloatingSmartMenuOverlay(
                         }
                     }
 
-                    // 8 Themes color swatches
-                    MenuSectionTitle("THÈME STUDIO (8)", Icons.Filled.Palette, palette.secondary)
+                    // Studio themes color swatches
+                    MenuSectionTitle("THÈME STUDIO (${StudioThemePreset.entries.size})", Icons.Filled.Palette, palette.secondary)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -671,12 +823,68 @@ fun FloatingSmartMenuOverlay(
                         }
                     }
 
+                    // Quick tab palette jump
+                    MenuSectionTitle("ALLER À L'ONGLET", Icons.Filled.GridView, palette.primary)
+                    val quickTabs = listOf(
+                        "rack" to "Rack",
+                        "mixer" to "Mixeur",
+                        "samples" to "Samples",
+                        "auto" to "Auto",
+                        "live" to "Live",
+                        "score" to "Partition",
+                        "mastering" to "Mastering",
+                        "ai" to "IA",
+                        "providers" to "Fournisseurs"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        quickTabs.forEach { (tabId, tabLabel) ->
+                            val isActiveTab = tabId == activeTabId
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 6.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isActiveTab) palette.primary.copy(alpha = 0.22f) else palette.surface)
+                                    .border(
+                                        1.dp,
+                                        if (isActiveTab) palette.primary else palette.border,
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        onNavigateTab(tabId)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("smart_tab_$tabId"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tabLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (isActiveTab) palette.primary else palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
                     // Direct Utility Jumps
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        SmartToolChip("Sauver", Icons.Filled.Save, palette.positive) {
+                            onSaveNow(); onDismiss()
+                        }
                         SmartToolChip("Diag & 5 min", Icons.Filled.GraphicEq, palette.positive) {
                             onDismiss(); onOpenDiagnostic()
                         }

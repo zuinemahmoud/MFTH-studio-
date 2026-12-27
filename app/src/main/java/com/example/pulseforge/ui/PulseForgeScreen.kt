@@ -647,12 +647,25 @@ fun PulseForgeScreen(
         // Adaptive Intelligent Floating AI Menu Overlay (right drawer in landscape, bottom sheet in portrait)
         FloatingSmartMenuOverlay(
             visible = showSmartMenu,
+            activeTabId = when (activeTab) {
+                PulseTab.RACK -> "rack"
+                PulseTab.MIXER -> "mixer"
+                PulseTab.SAMPLES -> "samples"
+                PulseTab.AUTO -> "auto"
+                PulseTab.LIVE -> "live"
+                PulseTab.SCORE -> "score"
+                PulseTab.MASTERING -> "mastering"
+                PulseTab.AI -> "ai"
+                PulseTab.PROVIDERS -> "providers"
+            },
             activeTabLabel = activeTab.label,
             bpm = project.bpm,
             telemetry = telemetry,
             activeTheme = activeTheme,
             hasPendingAiProposal = pendingProposal != null,
             compactWorkspace = compactWorkspace,
+            canUndo = canUndo,
+            canRedo = canRedo,
             contextualActions = contextualActionsForCurrentTab,
             aiQuickActions = smartAiQuickActions,
             onDismiss = { showSmartMenu = false },
@@ -665,12 +678,46 @@ fun PulseForgeScreen(
                 aiViewModel.runChainPreset(preset, project)
             },
             onTriggerQuickAction = handleQuickAction,
+            onApplyMixerPreset = viewModel::applyMixerPreset,
+            onNavigateTab = { tabId ->
+                activeTab = when (tabId) {
+                    "rack" -> PulseTab.RACK
+                    "mixer" -> PulseTab.MIXER
+                    "samples" -> PulseTab.SAMPLES
+                    "auto" -> PulseTab.AUTO
+                    "live" -> PulseTab.LIVE
+                    "score" -> PulseTab.SCORE
+                    "mastering" -> PulseTab.MASTERING
+                    "ai" -> PulseTab.AI
+                    "providers" -> PulseTab.PROVIDERS
+                    else -> PulseTab.RACK
+                }
+            },
             onTogglePlayPause = viewModel::togglePlayPause,
+            onUndo = viewModel::undo,
+            onRedo = viewModel::redo,
             onAdjustBpm = viewModel::adjustBpm,
             onSetBpmPreset = { targetBpm -> viewModel.adjustBpm(targetBpm - project.bpm) },
             onSelectStableMode = viewModel::setStableBufferMode,
+            onAutoHealAudio = {
+                viewModel.setStableBufferMode(true)
+                viewModel.resetUnderruns()
+                phaseNotice = Triple(
+                    "Audio stabilisé",
+                    "Mode Stable activé (tampon élargi pour Bluetooth / zéro coupure) et compteur de décrochages remis à zéro.",
+                    false
+                )
+            },
             onToggleCompactWorkspace = { userHidQuickStrip = !compactWorkspace },
             onSelectTheme = onSelectTheme,
+            onSaveNow = {
+                viewModel.saveNow()
+                phaseNotice = Triple(
+                    "Projet sauvegardé",
+                    "L'instantané « ${project.name} » a bien été enregistré localement.",
+                    false
+                )
+            },
             onOpenDiagnostic = { showDiagnostic = true },
             onOpenExport = { showExportDialog = true },
             onOpenMidi = {

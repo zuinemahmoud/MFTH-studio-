@@ -30,7 +30,9 @@ enum class StudioThemePreset(
     OBSIDIAN_RED("obsidian", "Obsidian Rouge", "Carbone profond, rouge studio & or"),
     ARCTIC_ICE("arctic", "Arctique", "Glacier haute clarté & menthe polaire"),
     ROYAL_GOLD("royal_gold", "Or Impérial", "Noir velours, or champagne & émeraude"),
-    DEEP_VIOLET("deep_violet", "Nuit Violette", "Indigo profond, lavande & cyan glacial");
+    DEEP_VIOLET("deep_violet", "Nuit Violette", "Indigo profond, lavande & cyan glacial"),
+    EMERALD_NOIR("emerald_noir", "Émeraude Noir", "Velours sombre, émeraude studio & cuivre"),
+    SUNSET_BRONZE("sunset_bronze", "Bronze Crépuscule", "Anthracite chaud, corail couchant & sable");
 
     companion object {
         fun fromId(id: String?): StudioThemePreset =
@@ -228,6 +230,48 @@ private val DeepVioletPalette = StudioPalette(
     stepOdd = Color(0xFF14122B)
 )
 
+private val EmeraldNoirPalette = StudioPalette(
+    preset = StudioThemePreset.EMERALD_NOIR,
+    background = Color(0xFF060B09),
+    console = Color(0xFF0C1512),
+    surface = Color(0xFF12211C),
+    surfaceElevated = Color(0xFF1A3029),
+    border = Color(0xFF284D41),
+    borderSubtle = Color(0xFF1C382F),
+    primary = Color(0xFF10B981),
+    primaryDim = Color(0xFF094D37),
+    secondary = Color(0xFFE09F63),
+    secondaryDim = Color(0xFF5C3E22),
+    positive = Color(0xFF6EE7B7),
+    danger = Color(0xFFFB7185),
+    textPrimary = Color(0xFFECFDF5),
+    textSecondary = Color(0xFF9BC7B6),
+    textMuted = Color(0xFF5C8576),
+    stepEven = Color(0xFF162922),
+    stepOdd = Color(0xFF0F1C18)
+)
+
+private val SunsetBronzePalette = StudioPalette(
+    preset = StudioThemePreset.SUNSET_BRONZE,
+    background = Color(0xFF0D0807),
+    console = Color(0xFF170F0D),
+    surface = Color(0xFF221613),
+    surfaceElevated = Color(0xFF30201B),
+    border = Color(0xFF52342B),
+    borderSubtle = Color(0xFF3B251E),
+    primary = Color(0xFFFF7A59),
+    primaryDim = Color(0xFF6E2F1F),
+    secondary = Color(0xFFF2C57C),
+    secondaryDim = Color(0xFF614C28),
+    positive = Color(0xFF4ADE80),
+    danger = Color(0xFFFF4D6D),
+    textPrimary = Color(0xFFFFF5F2),
+    textSecondary = Color(0xFFD6B4AA),
+    textMuted = Color(0xFF916E64),
+    stepEven = Color(0xFF2B1C18),
+    stepOdd = Color(0xFF1E1310)
+)
+
 fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
     StudioThemePreset.CYBER_AMBER -> CyberPalette
     StudioThemePreset.SYNTHWAVE -> SynthwavePalette
@@ -237,6 +281,8 @@ fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
     StudioThemePreset.ARCTIC_ICE -> ArcticIcePalette
     StudioThemePreset.ROYAL_GOLD -> RoyalGoldPalette
     StudioThemePreset.DEEP_VIOLET -> DeepVioletPalette
+    StudioThemePreset.EMERALD_NOIR -> EmeraldNoirPalette
+    StudioThemePreset.SUNSET_BRONZE -> SunsetBronzePalette
 }
 
 internal val ActiveStudioPalette = mutableStateOf(CyberPalette)

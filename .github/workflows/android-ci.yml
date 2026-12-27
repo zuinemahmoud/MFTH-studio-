@@ -10,10 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-debug:
     name: Tests unitaires & APK Debug
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Récupérer le dépôt
@@ -64,9 +69,12 @@ jobs:
           # Accepter les licences sans erreur SIGPIPE sous pipefail
           { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null 2>&1 || true
 
-          # Mettre à jour cmdline-tools pour disposer des métadonnées API 37
+          # Mettre à jour cmdline-tools si disponible sans faire échouer le runner
           { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "cmdline-tools;latest" > /dev/null 2>&1 || true
-          SDKMANAGER="$(find_sdkmanager || true)"
+          UPDATED_SDKMANAGER="$(find_sdkmanager || true)"
+          if [ -n "$UPDATED_SDKMANAGER" ] && [ -x "$UPDATED_SDKMANAGER" ]; then
+            SDKMANAGER="$UPDATED_SDKMANAGER"
+          fi
 
           # Installer platform-tools, build-tools 37.0.0 et platforms;android-37.0
           { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools"
@@ -129,7 +137,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sed -i 's/\r$//' gradlew
           chmod +x gradlew
+          test -x gradlew
           test -f gradle/wrapper/gradle-wrapper.jar
           test -f gradle/wrapper/gradle-wrapper.properties
 
@@ -145,19 +155,33 @@ jobs:
         if: success()
         shell: bash
         run: |
+          set -euo pipefail
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
           APK_SIZE="$(du -h "$APK_PATH" | cut -f1)"
+          APK_SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
+          TEST_SUMMARY="$(python3 - <<'PY' || echo 'exécutés avec succès'
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')
+          tests = sum(int(ET.parse(f).getroot().attrib.get('tests', 0)) for f in files)
+          failures = sum(int(ET.parse(f).getroot().attrib.get('failures', 0)) for f in files)
+          errors = sum(int(ET.parse(f).getroot().attrib.get('errors', 0)) for f in files)
+          print(f'{tests} tests exécutés ({failures} échecs, {errors} erreurs, {len(files)} suites)')
+          PY
+          )"
           {
             echo "## PulseForge Debug APK prêt"
             echo "- **Fichier :** \`app-debug.apk\` (**$APK_SIZE**)"
-            echo "- **Téléchargement direct :** ouvrez la section **Artifacts** ci-dessous et cliquez sur **PulseForge-debug-apk** (APK non zippé)."
-            echo "- **Tests unitaires :** exécutés avec succès."
+            echo "- **SHA-256 :** \`$APK_SHA256\`"
+            echo "- **Téléchargement direct :** ouvrez la section **Artifacts** ci-dessous et cliquez sur **app-debug.apk** (fichier brut non zippé)."
+            echo "- **Tests unitaires :** $TEST_SUMMARY"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publier l'APK Debug (téléchargement direct)
         uses: actions/upload-artifact@v7
         with:
-          name: PulseForge-debug-apk
+          # Note: avec archive: false sur un fichier unique, actions/upload-artifact@v7
+          # ignore `name:` et publie l'artefact sous son nom de fichier exact (app-debug.apk).
           path: app/build/outputs/apk/debug/app-debug.apk
           archive: false
           if-no-files-found: error
