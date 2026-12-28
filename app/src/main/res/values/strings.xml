@@ -11,7 +11,7 @@
     <string name="transport_bpm_plus">Augmenter le tempo</string>
     <string name="transport_tap_tempo">Tap tempo</string>
     <string name="transport_diag">Diagnostic audio</string>
-    <string name="ai_assistant_fab">Assistant IA (Phase 3)</string>
+    <string name="ai_assistant_fab">Menu Intelligent IA</string>
     <string name="rack_tab_label">Rack</string>
     <string name="rack_steps_label">Pas</string>
     <string name="rack_swing_label">Swing</string>
@@ -44,11 +44,19 @@
     <string name="project_saved_auto">Sauvegarde auto active</string>
     <string name="phase_coming_soon">Disponible dans une prochaine phase</string>
     <string name="menu_project_desc">Options du projet</string>
-    <string name="phase_badge_rack">RACK · PHASE 1</string>
+    <string name="phase_badge_rack">RACK · MFTH STUDIO</string>
     <string name="samples_tab_label">Samples</string>
     <string name="samples_import">Importer audio</string>
     <string name="samples_record_mic">Enregistrer micro</string>
     <string name="samples_resample">Resampler</string>
     <string name="samples_mic_permission_needed">Autorisation microphone requise pour enregistrer un sample.</string>
     <string name="samples_search_hint">Rechercher nom ou tag…</string>
+    <string name="shortcut_rack_short">Rack</string>
+    <string name="shortcut_rack_long">Ouvrir le Rack &amp; Séquenceur</string>
+    <string name="shortcut_mixer_short">Mixeur</string>
+    <string name="shortcut_mixer_long">Ouvrir le Mixeur Console</string>
+    <string name="shortcut_ai_short">Assistant IA</string>
+    <string name="shortcut_ai_long">Ouvrir l\'Assistant IA</string>
+    <string name="shortcut_diag_short">Diagnostic</string>
+    <string name="shortcut_diag_long">Diagnostic Audio &amp; Bluetooth</string>
 </resources>

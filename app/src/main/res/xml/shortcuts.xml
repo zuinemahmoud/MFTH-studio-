@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_rack"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_rack_short"
+        android:shortcutLongLabel="@string/shortcut_rack_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.pulseforge.kxrqvn"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_shortcut_tab" android:value="rack" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_mixer"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_mixer_short"
+        android:shortcutLongLabel="@string/shortcut_mixer_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.pulseforge.kxrqvn"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_shortcut_tab" android:value="mixer" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_ai"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_ai_short"
+        android:shortcutLongLabel="@string/shortcut_ai_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.pulseforge.kxrqvn"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_shortcut_tab" android:value="ai" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_diag"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_diag_short"
+        android:shortcutLongLabel="@string/shortcut_diag_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.aistudio.pulseforge.kxrqvn"
+            android:targetClass="com.example.MainActivity">
+            <extra android:name="extra_shortcut_tab" android:value="diag" />
+        </intent>
+    </shortcut>
+</shortcuts>

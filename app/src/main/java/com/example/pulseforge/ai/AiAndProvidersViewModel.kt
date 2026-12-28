@@ -7,8 +7,13 @@ import androidx.lifecycle.viewModelScope
 import com.example.pulseforge.audio.AiChainPreset
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.providers.AiRoutingMode
+import com.example.pulseforge.providers.AiSystemPromptPreset
+import com.example.pulseforge.providers.AiSystemPromptPresets
 import com.example.pulseforge.providers.CatalogProviderEntry
 import com.example.pulseforge.providers.FreeQuotaCatalog
+import com.example.pulseforge.providers.LocalLlmDetector
+import com.example.pulseforge.providers.LocalServerProbeResult
 import com.example.pulseforge.providers.ModelSelectionMode
 import com.example.pulseforge.providers.OpenAiCompatibleClient
 import com.example.pulseforge.providers.ProviderConfig
@@ -27,18 +32,45 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     private val catalogStore = FreeQuotaCatalog(application)
     private val providerRepo = ProviderRepository(application)
     private val httpClient = OpenAiCompatibleClient()
+    private val localDetector = LocalLlmDetector()
     private val parser = AiActionParser()
     private val orchestrator = FallbackOrchestrator(
         transport = OkHttpAiTransportAdapter(httpClient),
         parser = parser
     )
     private val uiPrefs = application.getSharedPreferences("pulseforge_quick_actions", Context.MODE_PRIVATE)
+    private val aiPrefs = application.getSharedPreferences("pulseforge_ai_settings", Context.MODE_PRIVATE)
 
     private val _catalog = MutableStateFlow(catalogStore.load())
     val catalog: StateFlow<ProvidersCatalog> = _catalog.asStateFlow()
 
     private val _providers = MutableStateFlow(providerRepo.loadProviders())
     val providers: StateFlow<List<ProviderConfig>> = _providers.asStateFlow()
+
+    private val _routingMode = MutableStateFlow(
+        AiRoutingMode.fromId(aiPrefs.getString("routing_mode", null))
+    )
+    val routingMode: StateFlow<AiRoutingMode> = _routingMode.asStateFlow()
+
+    private val _autoSwitchMode = MutableStateFlow(aiPrefs.getBoolean("auto_switch", true))
+    val autoSwitchMode: StateFlow<Boolean> = _autoSwitchMode.asStateFlow()
+
+    private val _customSystemGuidance = MutableStateFlow(
+        aiPrefs.getString("custom_system_guidance", AiSystemPromptPresets.builtIn.first().extraGuidance).orEmpty()
+    )
+    val customSystemGuidance: StateFlow<String> = _customSystemGuidance.asStateFlow()
+
+    private val _localPortInput = MutableStateFlow(aiPrefs.getString("local_port", "11434") ?: "11434")
+    val localPortInput: StateFlow<String> = _localPortInput.asStateFlow()
+
+    private val _localProbes = MutableStateFlow<List<LocalServerProbeResult>>(emptyList())
+    val localProbes: StateFlow<List<LocalServerProbeResult>> = _localProbes.asStateFlow()
+
+    private val _localScanBusy = MutableStateFlow(false)
+    val localScanBusy: StateFlow<Boolean> = _localScanBusy.asStateFlow()
+
+    private val _streamingPreviewText = MutableStateFlow("")
+    val streamingPreviewText: StateFlow<String> = _streamingPreviewText.asStateFlow()
 
     private val _messages = MutableStateFlow(
         listOf(
@@ -67,7 +99,10 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     private val _includeMeters = MutableStateFlow(true)
     val includeMeters: StateFlow<Boolean> = _includeMeters.asStateFlow()
 
-    private val _pinnedQuickActionIds = MutableStateFlow(loadPinnedIds())
+    private val _pinnedQuickActionOrder = MutableStateFlow(loadPinnedOrder())
+    val pinnedQuickActionOrder: StateFlow<List<String>> = _pinnedQuickActionOrder.asStateFlow()
+
+    private val _pinnedQuickActionIds = MutableStateFlow(_pinnedQuickActionOrder.value.toSet())
     val pinnedQuickActionIds: StateFlow<Set<String>> = _pinnedQuickActionIds.asStateFlow()
 
     private val _statusBanner = MutableStateFlow<String?>(null)
@@ -90,18 +125,138 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         _includeMeters.value = include
     }
 
-    fun togglePinnedQuickAction(id: String) {
-        val current = _pinnedQuickActionIds.value.toMutableSet()
-        if (!current.add(id)) {
-            current.remove(id)
-        }
-        _pinnedQuickActionIds.value = current
-        uiPrefs.edit().putStringSet("pinned_ids", current).apply()
+    fun setRoutingMode(mode: AiRoutingMode) {
+        _routingMode.value = mode
+        aiPrefs.edit().putString("routing_mode", mode.id).apply()
     }
 
-    private fun loadPinnedIds(): Set<String> {
-        val saved = uiPrefs.getStringSet("pinned_ids", null)
-        return if (saved.isNullOrEmpty()) QuickActionsRegistry.defaultPinnedIds else saved.toSet()
+    fun setAutoSwitchMode(enabled: Boolean) {
+        _autoSwitchMode.value = enabled
+        aiPrefs.edit().putBoolean("auto_switch", enabled).apply()
+    }
+
+    fun setCustomSystemGuidance(guidance: String) {
+        _customSystemGuidance.value = guidance
+        aiPrefs.edit().putString("custom_system_guidance", guidance).apply()
+    }
+
+    fun applySystemPromptPreset(preset: AiSystemPromptPreset) {
+        setCustomSystemGuidance(preset.extraGuidance)
+    }
+
+    fun updateLocalPortInput(portText: String) {
+        val digitsOnly = portText.filter { it.isDigit() }.take(5)
+        _localPortInput.value = digitsOnly
+        aiPrefs.edit().putString("local_port", digitsOnly).apply()
+    }
+
+    fun scanLocalServers() {
+        if (_localScanBusy.value) return
+        _localScanBusy.value = true
+        val customPort = _localPortInput.value.toIntOrNull()
+        viewModelScope.launch {
+            try {
+                val results = localDetector.scanCommonPorts(extraPort = customPort)
+                _localProbes.value = results
+                val runningCount = results.count { it.status.name == "RUNNING" }
+                _statusBanner.value = if (runningCount > 0) {
+                    "$runningCount serveur(s) local(aux) détecté(s) sur le téléphone."
+                } else {
+                    "Aucun serveur local détecté (ports vérifiés : ${results.joinToString { it.port.toString() }})."
+                }
+            } finally {
+                _localScanBusy.value = false
+            }
+        }
+    }
+
+    fun activateLocalProbe(probe: LocalServerProbeResult) {
+        val config = LocalLlmDetector.buildLocalProviderConfig(probe)
+        val updated = providerRepo.upsertProvider(_providers.value, config, null)
+        _providers.value = updated
+        _statusBanner.value = "${config.name} ajouté & activé en Mode B Local."
+    }
+
+    fun togglePinnedQuickAction(id: String) {
+        val current = _pinnedQuickActionOrder.value.toMutableList()
+        if (id in current) {
+            current.removeAll { it == id }
+        } else {
+            current.add(id)
+        }
+        persistPinnedOrder(current)
+    }
+
+    fun movePinnedQuickActionUp(id: String) {
+        val list = _pinnedQuickActionOrder.value.toMutableList()
+        val idx = list.indexOf(id)
+        if (idx > 0) {
+            list[idx] = list[idx - 1].also { list[idx - 1] = list[idx] }
+            persistPinnedOrder(list)
+        }
+    }
+
+    fun movePinnedQuickActionDown(id: String) {
+        val list = _pinnedQuickActionOrder.value.toMutableList()
+        val idx = list.indexOf(id)
+        if (idx >= 0 && idx < list.lastIndex) {
+            list[idx] = list[idx + 1].also { list[idx + 1] = list[idx] }
+            persistPinnedOrder(list)
+        }
+    }
+
+    fun setPinnedQuickActions(ids: Set<String>) {
+        val knownOrder = QuickActionsRegistry.allActions.map { it.id }
+        val ordered = if (ids.isEmpty()) QuickActionsRegistry.defaultPinnedOrder
+        else knownOrder.filter { it in ids }
+        persistPinnedOrder(ordered)
+    }
+
+    fun setPinnedQuickActionOrder(order: List<String>) {
+        val validIds = QuickActionsRegistry.allActions.map { it.id }.toSet()
+        val cleaned = order.filter { it in validIds }.distinct()
+        persistPinnedOrder(cleaned.ifEmpty { QuickActionsRegistry.defaultPinnedOrder })
+    }
+
+    fun resetPinnedQuickActionsToDefault() {
+        persistPinnedOrder(QuickActionsRegistry.defaultPinnedOrder)
+        _statusBanner.value = "Actions rapides par défaut rétablies."
+    }
+
+    private fun persistPinnedOrder(order: List<String>) {
+        val validIds = QuickActionsRegistry.allActions.map { it.id }.toSet()
+        val cleaned = order.filter { it in validIds }.distinct()
+        _pinnedQuickActionOrder.value = cleaned
+        _pinnedQuickActionIds.value = cleaned.toSet()
+        uiPrefs.edit()
+            .putString("pinned_order_csv", cleaned.joinToString(","))
+            .putStringSet("pinned_ids", cleaned.toSet())
+            .apply()
+    }
+
+    fun importNonSecretProviders(imported: List<ProviderConfig>) {
+        if (imported.isEmpty()) return
+        var list = _providers.value
+        imported.forEach { entry ->
+            val existing = list.firstOrNull { it.id == entry.id }
+            val merged = entry.copy(hasApiKey = existing?.hasApiKey ?: false)
+            list = providerRepo.upsertProvider(list, merged, null)
+        }
+        _providers.value = list
+    }
+
+    private fun loadPinnedOrder(): List<String> {
+        val csv = uiPrefs.getString("pinned_order_csv", null)
+        if (!csv.isNullOrBlank()) {
+            val validIds = QuickActionsRegistry.allActions.map { it.id }.toSet()
+            val parsed = csv.split(",").map { it.trim() }.filter { it in validIds }.distinct()
+            if (parsed.isNotEmpty()) return parsed
+        }
+        val legacySet = uiPrefs.getStringSet("pinned_ids", null)
+        if (!legacySet.isNullOrEmpty()) {
+            return QuickActionsRegistry.allActions.map { it.id }.filter { it in legacySet }
+        }
+        return QuickActionsRegistry.defaultPinnedOrder
     }
 
     // ---- Catalog Management ----
@@ -133,16 +288,24 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         if (urlCheck.isFailure) {
             return Result.failure(urlCheck.exceptionOrNull()!!)
         }
+        val cleanUrl = urlCheck.getOrThrow()
+        val looksLocal = config.copy(baseUrl = cleanUrl).looksLocal()
         val clean = config.copy(
             name = config.name.trim().ifEmpty { "Fournisseur" },
-            baseUrl = urlCheck.getOrThrow(),
+            baseUrl = cleanUrl,
             accountId = config.accountId.trim(),
-            modelId = config.modelId.trim()
+            modelId = config.modelId.trim(),
+            temperature = config.temperature.coerceIn(0f, 1.5f),
+            maxTokens = config.maxTokens.coerceIn(128, 8192),
+            isLocalServer = looksLocal
         )
         val updated = providerRepo.upsertProvider(_providers.value, clean, apiKeyInput)
         _providers.value = updated
-        _statusBanner.value = "${clean.name} enregistré (clé chiffrée Keystore)."
-        // Auto-discover models if URL/account allows and list is empty
+        _statusBanner.value = if (clean.isLocalServer) {
+            "${clean.name} enregistré (Mode B Local)."
+        } else {
+            "${clean.name} enregistré (clé chiffrée Keystore)."
+        }
         if (clean.modelMode == ModelSelectionMode.AUTO && clean.cachedModels.isEmpty()) {
             discoverModels(clean.id)
         }
@@ -232,7 +395,8 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
                 modelId = current.modelId,
                 systemPrompt = "Réponds uniquement par {\"ok\":true}",
                 userPrompt = "test",
-                temperature = 0.0
+                temperature = 0.0,
+                maxTokens = 64
             )
             if (testResp.statusCode in 200..299) {
                 val updated = current.copy(
@@ -256,16 +420,18 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    // ---- AI Prompt Execution ----
+    // ---- AI Prompt Execution (Single Unified Gateway) ----
 
     fun sendPrompt(
         promptText: String,
         project: PulseForgeProject,
-        telemetry: AudioTelemetrySnapshot?
+        telemetry: AudioTelemetrySnapshot?,
+        routingOverride: AiRoutingMode? = null
     ) {
         val trimmed = promptText.trim()
         if (trimmed.isEmpty() || _isBusy.value) return
         _lastUserPrompt.value = trimmed
+        val effectiveRouting = routingOverride ?: _routingMode.value
 
         appendMessage(
             AiChatMessage(
@@ -276,7 +442,8 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         )
 
         _isBusy.value = true
-        _progressText.value = "Préparation du contexte JSON compact…"
+        _streamingPreviewText.value = ""
+        _progressText.value = "Préparation du contexte JSON (${effectiveRouting.label})…"
 
         activeJob = viewModelScope.launch {
             try {
@@ -291,10 +458,15 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
                     providers = _providers.value,
                     apiKeyLookup = { id -> providerRepo.vault.getApiKey(id) },
                     budget = _budget.value,
+                    routingMode = effectiveRouting,
+                    allowAutoSwitch = _autoSwitchMode.value,
+                    customSystemGuidance = _customSystemGuidance.value,
+                    onStreamDelta = { partial ->
+                        _streamingPreviewText.value = partial.takeLast(160)
+                    },
                     onProgress = { msg -> _progressText.value = msg }
                 )
 
-                // Persist any updated cooldowns / auto-disables / discovered model caches
                 _providers.value = result.updatedProviders
                 providerRepo.saveProviders(result.updatedProviders)
 
@@ -322,6 +494,7 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
             } finally {
                 _isBusy.value = false
                 _progressText.value = ""
+                _streamingPreviewText.value = ""
                 activeJob = null
             }
         }
@@ -376,9 +549,7 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     }
 
     /**
-     * Reuses the configured encrypted AI providers with automatic model discovery,
-     * 429 cooldowns, 401/403 auto-disable, 404 rediscovery, and ordered fallback.
-     * Returns Pair(sourceLabel, rawResponseBody).
+     * Unified Mastering JSON call routed through FallbackOrchestrator (zero duplicated fallback loop).
      */
     suspend fun requestMasteringJsonWithFallback(
         systemPrompt: String,
@@ -386,70 +557,62 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         budget: FallbackBudget = _budget.value,
         onProgress: (String) -> Unit = {}
     ): Result<Pair<String, String>> {
-        val mutableProviders = _providers.value.toMutableList()
-        if (mutableProviders.none { it.enabled }) {
-            return Result.failure(IllegalStateException("Aucun fournisseur IA actif."))
+        val res = orchestrator.executeRawCompletionWithFallback(
+            systemPrompt = systemPrompt,
+            userPrompt = userPrompt,
+            providers = _providers.value,
+            apiKeyLookup = { id -> providerRepo.vault.getApiKey(id) },
+            budget = budget,
+            routingMode = _routingMode.value,
+            allowAutoSwitch = _autoSwitchMode.value,
+            onProgress = onProgress
+        )
+        return res.map { raw ->
+            _providers.value = raw.updatedProviders
+            providerRepo.saveProviders(raw.updatedProviders)
+            raw.sourceLabel to raw.body
         }
-        val start = System.currentTimeMillis()
-        for (idx in mutableProviders.indices) {
-            if (!mutableProviders[idx].enabled) continue
-            if (System.currentTimeMillis() - start >= budget.maxDurationMs) break
-            var prov = mutableProviders[idx]
-            val now = System.currentTimeMillis()
-            if (prov.cooldownUntilMs > now) continue
+    }
 
-            val apiKey = providerRepo.vault.getApiKey(prov.id)
-            var model = prov.modelId.trim()
-            if (model.isEmpty()) {
-                onProgress("Découverte modèles : ${prov.name}…")
-                val disc = httpClient.discoverModels(prov, apiKey)
-                disc.onSuccess { list ->
-                    model = list.firstOrNull().orEmpty()
-                    prov = prov.copy(modelId = model, cachedModels = list, modelsCachedAtMs = now, lastError = null)
-                    mutableProviders[idx] = prov
-                }.onFailure { err ->
-                    mutableProviders[idx] = prov.copy(lastError = err.message)
-                }
-            }
-            if (model.isEmpty()) continue
-
-            onProgress("Appel ${prov.name} ($model)…")
-            val resp = httpClient.sendChatCompletion(
-                provider = prov,
-                apiKey = apiKey,
-                modelId = model,
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
-                temperature = 0.2
+    /**
+     * Unified Interactive Wiki Q&A helper using Mode A/Mode B AI if active,
+     * falling back cleanly to the curated local Wiki answer if offline.
+     */
+    fun askWikiWithAi(
+        question: String,
+        offlineFallbackAnswer: String,
+        onResult: (sourceLabel: String, answerText: String) -> Unit
+    ) {
+        val clean = question.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val system = "Tu es l'assistant pédagogique intégré de PulseForge (MFTH Studio). " +
+                "Réponds en français simple, clair et concis (3 à 6 phrases maximum) sur le fonctionnement de l'application DAW mobile " +
+                "(Rack, Mixeur, Samples, Auto, Live, Partition, Mastering, IA Mode A/B, Export, Menu Intelligent)."
+            val res = orchestrator.executeRawCompletionWithFallback(
+                systemPrompt = system,
+                userPrompt = clean,
+                providers = _providers.value,
+                apiKeyLookup = { id -> providerRepo.vault.getApiKey(id) },
+                budget = FallbackBudget.LIVE_10S,
+                routingMode = _routingMode.value,
+                allowAutoSwitch = _autoSwitchMode.value
             )
-            when (resp.statusCode) {
-                in 200..299 -> {
-                    mutableProviders[idx] = prov.copy(lastLatencyMs = resp.latencyMs, lastError = null)
-                    _providers.value = mutableProviders
-                    providerRepo.saveProviders(mutableProviders)
-                    return Result.success("${prov.name} · $model" to resp.body)
+            res.fold(
+                onSuccess = { raw ->
+                    _providers.value = raw.updatedProviders
+                    providerRepo.saveProviders(raw.updatedProviders)
+                    onResult(raw.sourceLabel, raw.body.trim())
+                },
+                onFailure = {
+                    onResult("Wiki Hors-ligne MFTH", offlineFallbackAnswer)
                 }
-                429 -> {
-                    val waitSec = (resp.retryAfterSeconds ?: 10L).coerceIn(1L, 120L)
-                    mutableProviders[idx] = prov.copy(
-                        cooldownUntilMs = System.currentTimeMillis() + waitSec * 1000L,
-                        lastError = "429 (pause ${waitSec}s)"
-                    )
-                }
-                401, 403 -> {
-                    mutableProviders[idx] = prov.copy(enabled = false, lastError = "HTTP ${resp.statusCode} · désactivé")
-                }
-                else -> {
-                    mutableProviders[idx] = prov.copy(lastError = resp.errorMessage ?: "HTTP ${resp.statusCode}")
-                }
-            }
+            )
         }
-        _providers.value = mutableProviders
-        providerRepo.saveProviders(mutableProviders)
-        return Result.failure(IllegalStateException("Aucun fournisseur n'a répondu avec un JSON valide."))
     }
 
     private fun appendMessage(msg: AiChatMessage) {
         _messages.value = (_messages.value + msg).takeLast(40)
     }
 }
+

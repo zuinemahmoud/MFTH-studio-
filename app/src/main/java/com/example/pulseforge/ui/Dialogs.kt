@@ -278,7 +278,8 @@ fun AudioDiagnosticDialog(
             contentAlignment = Alignment.Center
         ) {
             val isWide = maxWidth >= 560.dp
-            val maxDialogHeight = (maxHeight - 16.dp).coerceAtLeast(280.dp)
+            val isShort = maxHeight < 420.dp
+            val maxDialogHeight = (maxHeight - 12.dp).coerceAtLeast(240.dp)
             val stressColor = when (stressTest.verdict) {
                 StressTestVerdict.PASS -> palette.positive
                 StressTestVerdict.WARN -> palette.danger
@@ -303,9 +304,9 @@ fun AudioDiagnosticDialog(
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = if (isShort) 8.dp else 12.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isShort) 6.dp else 8.dp)
                 ) {
                     // Header row
                     Row(
@@ -669,136 +670,150 @@ fun ProjectDialog(
     onResetDefault: () -> Unit,
     onSaveNow: () -> Unit
 ) {
+    val palette = com.example.ui.theme.LocalStudioPalette.current
     var editedName by remember { mutableStateOf(currentName) }
     var showJson by remember { mutableStateOf(false) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = ConsoleSlate,
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, CyberAmber.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            val maxDialogH = (maxHeight - 16.dp).coerceAtLeast(240.dp)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.console,
                 modifier = Modifier
-                    .padding(18.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxWidth(0.94f)
+                    .widthIn(max = 580.dp)
+                    .heightIn(max = maxDialogH)
+                    .border(1.dp, palette.secondary.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
             ) {
-                Text(
-                    text = stringResource(R.string.project_dialog_title),
-                    style = MaterialTheme.typography.titleMedium.copy(color = TextPrimary)
-                )
-
-                if (statsSummary.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(RackSurface)
-                            .border(1.dp, RackBorder, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = statsSummary,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = ElectricCyan,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                }
-
-                OutlinedTextField(
-                    value = editedName,
-                    onValueChange = { editedName = it },
-                    label = { Text(stringResource(R.string.project_name_label)) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = ElectricCyan,
-                        unfocusedBorderColor = RackBorder,
-                        focusedLabelColor = ElectricCyan,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    ),
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("project_name_input")
-                )
-
-                Text(
-                    text = "● ${stringResource(R.string.project_saved_auto)} (JSON v1)",
-                    style = MaterialTheme.typography.labelSmall.copy(color = NeonMint)
-                )
-
-                OutlinedButton(
-                    onClick = { showJson = !showJson },
-                    modifier = Modifier.height(48.dp)
+                        .padding(16.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(if (showJson) "Masquer l'aperçu JSON" else "Voir l'aperçu JSON du projet")
-                }
+                    Text(
+                        text = stringResource(R.string.project_dialog_title),
+                        style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
+                    )
 
-                if (showJson) {
-                    Box(
+                    if (statsSummary.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = statsSummary,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = palette.primary,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        label = { Text(stringResource(R.string.project_name_label)) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.primary,
+                            unfocusedBorderColor = palette.border,
+                            focusedLabelColor = palette.primary,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 180.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(VoidBlack)
-                            .border(1.dp, RackBorder, RoundedCornerShape(8.dp))
-                            .verticalScroll(rememberScrollState())
-                            .padding(8.dp)
-                    ) {
-                        Text(
-                            text = jsonPreview.take(1800) + if (jsonPreview.length > 1800) "\n…" else "",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                color = ElectricCyan,
-                                fontSize = 9.sp,
-                                lineHeight = 13.sp
-                            )
-                        )
-                    }
-                }
+                            .testTag("project_name_input")
+                    )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                    Text(
+                        text = "● ${stringResource(R.string.project_saved_auto)} (JSON v1)",
+                        style = MaterialTheme.typography.labelSmall.copy(color = palette.positive)
+                    )
+
                     OutlinedButton(
-                        onClick = {
-                            onResetDefault()
-                            onDismiss()
-                        },
+                        onClick = { showJson = !showJson },
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = NeonCoral)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(stringResource(R.string.project_reset), color = NeonCoral)
+                        Text(if (showJson) "Masquer l'aperçu JSON" else "Voir l'aperçu JSON du projet", color = palette.primary)
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
-                            Text(stringResource(R.string.step_editor_close), color = TextSecondary)
+                    if (showJson) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.background)
+                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                .verticalScroll(rememberScrollState())
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = jsonPreview.take(1800) + if (jsonPreview.length > 1800) "\n…" else "",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = palette.primary,
+                                    fontSize = 9.sp,
+                                    lineHeight = 13.sp
+                                )
+                            )
                         }
-                        Button(
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
                             onClick = {
-                                onRename(editedName)
-                                onSaveNow()
+                                onResetDefault()
                                 onDismiss()
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberAmber,
-                                contentColor = VoidBlack
-                            ),
                             modifier = Modifier.height(48.dp)
                         ) {
-                            Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.danger)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.project_save), fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.project_reset), color = palette.danger)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+                                Text(stringResource(R.string.step_editor_close), color = palette.textSecondary)
+                            }
+                            Button(
+                                onClick = {
+                                    onRename(editedName)
+                                    onSaveNow()
+                                    onDismiss()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.secondary,
+                                    contentColor = palette.background
+                                ),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(stringResource(R.string.project_save), fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -814,53 +829,66 @@ fun PhaseInfoDialog(
     isAi: Boolean,
     onDismiss: () -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = ConsoleSlate,
+    val palette = com.example.ui.theme.LocalStudioPalette.current
+    val accent = if (isAi) palette.primary else palette.secondary
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(
-                    1.dp,
-                    if (isAi) ElectricCyan.copy(alpha = 0.6f) else CyberAmber.copy(alpha = 0.6f),
-                    RoundedCornerShape(16.dp)
-                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            val maxDialogH = (maxHeight - 16.dp).coerceAtLeast(200.dp)
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.console,
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .widthIn(max = 520.dp)
+                    .heightIn(max = maxDialogH)
+                    .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = if (isAi) ElectricCyan else CyberAmber
-                    )
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium.copy(color = TextPrimary)
-                    )
-                }
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium.copy(color = TextSecondary)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isAi) ElectricCyan else CyberAmber,
-                            contentColor = VoidBlack
-                        ),
-                        modifier = Modifier.height(48.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Compris", fontWeight = FontWeight.Bold)
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = accent
+                        )
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
+                        )
+                    }
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium.copy(color = palette.textSecondary)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Button(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = palette.background
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Compris", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

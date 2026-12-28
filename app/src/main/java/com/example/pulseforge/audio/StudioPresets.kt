@@ -148,6 +148,24 @@ object StudioPresets {
             mixerPreset = MixerConsolePreset.CLUB_SUB,
             includeFilterAutomation = true,
             includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_dub_space",
+            label = "Dub Écho",
+            subtitle = "78 BPM + One-Drop + Basse lourde + Stéréo Large",
+            stylePrompt = "Fais un groove dub spacieux à 78 BPM avec one-drop et basse lourde",
+            mixerPreset = MixerConsolePreset.WIDE_STEREO,
+            includeFilterAutomation = true,
+            includeFill = false
+        ),
+        AiChainPreset(
+            id = "chain_dnb_liquid",
+            label = "DnB Liquid",
+            subtitle = "174 BPM + Two-step + Punchy + Filtre & Fill",
+            stylePrompt = "Fais un beat drum and bass liquid à 174 BPM avec break two-step",
+            mixerPreset = MixerConsolePreset.PUNCHY_DRUMS,
+            includeFilterAutomation = true,
+            includeFill = true
         )
     )
 

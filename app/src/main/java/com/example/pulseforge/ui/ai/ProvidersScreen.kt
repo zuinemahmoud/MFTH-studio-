@@ -67,25 +67,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.pulseforge.providers.AiRoutingMode
 import com.example.pulseforge.providers.CatalogProviderEntry
 import com.example.pulseforge.providers.KeystoreSecretVault
+import com.example.pulseforge.providers.LocalServerProbeResult
 import com.example.pulseforge.providers.ModelSelectionMode
 import com.example.pulseforge.providers.ProviderConfig
 import com.example.pulseforge.providers.ProviderUrlValidator
 import com.example.pulseforge.providers.ProvidersCatalog
-import com.example.ui.theme.ConsoleSlate
-import com.example.ui.theme.CyberAmber
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.NeonCoral
-import com.example.ui.theme.NeonMint
-import com.example.ui.theme.RackBorder
-import com.example.ui.theme.RackSurface
-import com.example.ui.theme.RackSurfaceElevated
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.LocalStudioPalette
 import java.util.UUID
 
 @Composable
@@ -93,6 +84,16 @@ fun ProvidersScreen(
     providers: List<ProviderConfig>,
     catalog: ProvidersCatalog,
     statusBanner: String?,
+    routingMode: AiRoutingMode = AiRoutingMode.CLOUD_FIRST,
+    autoSwitchMode: Boolean = true,
+    localPortInput: String = "11434",
+    localProbes: List<LocalServerProbeResult> = emptyList(),
+    localScanBusy: Boolean = false,
+    onSelectRoutingMode: (AiRoutingMode) -> Unit = {},
+    onToggleAutoSwitch: (Boolean) -> Unit = {},
+    onUpdateLocalPort: (String) -> Unit = {},
+    onScanLocal: () -> Unit = {},
+    onActivateProbe: (LocalServerProbeResult) -> Unit = {},
     onClearBanner: () -> Unit,
     onSaveProvider: (ProviderConfig, String?) -> Result<Unit>,
     onDeleteProvider: (String) -> Unit,
@@ -106,6 +107,7 @@ fun ProvidersScreen(
     onResetCatalog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     val context = LocalContext.current
     var subTab by remember { mutableIntStateOf(if (providers.isEmpty()) 1 else 0) }
     var editingProvider by remember { mutableStateOf<ProviderConfig?>(null) }
@@ -160,8 +162,8 @@ fun ProvidersScreen(
                     )
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ElectricCyan,
-                    contentColor = VoidBlack
+                    containerColor = palette.primary,
+                    contentColor = palette.background
                 ),
                 modifier = Modifier
                     .height(48.dp)
@@ -178,8 +180,8 @@ fun ProvidersScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(ElectricCyan.copy(alpha = 0.14f))
-                    .border(1.dp, ElectricCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                    .background(palette.primary.copy(alpha = 0.14f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                     .clickable(onClick = onClearBanner)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -187,54 +189,66 @@ fun ProvidersScreen(
             ) {
                 Text(
                     text = statusBanner,
-                    style = MaterialTheme.typography.labelSmall.copy(color = TextPrimary),
+                    style = MaterialTheme.typography.labelSmall.copy(color = palette.textPrimary),
                     modifier = Modifier.weight(1f)
                 )
-                Text("OK", style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan, fontWeight = FontWeight.Bold))
+                Text("OK", style = MaterialTheme.typography.labelSmall.copy(color = palette.primary, fontWeight = FontWeight.Bold))
             }
         }
 
         if (subTab == 0) {
-            // My ordered providers list
-            if (providers.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(RackSurface)
-                        .border(1.dp, RackBorder, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Aucun fournisseur configuré",
-                            style = MaterialTheme.typography.titleMedium.copy(color = TextPrimary)
-                        )
-                        Text(
-                            text = "Ajoutez un service depuis le catalogue « Quotas gratuits » ou configurez Ollama en local.",
-                            style = MaterialTheme.typography.bodySmall.copy(color = TextSecondary)
-                        )
-                        Button(
-                            onClick = { subTab = 1 },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyberAmber, contentColor = VoidBlack),
-                            modifier = Modifier.height(48.dp)
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 80.dp)
+            ) {
+                item(key = "local_mode_b_card") {
+                    LocalModelBridgeCard(
+                        routingMode = routingMode,
+                        autoSwitchMode = autoSwitchMode,
+                        localPortInput = localPortInput,
+                        localProbes = localProbes,
+                        localScanBusy = localScanBusy,
+                        onSelectRoutingMode = onSelectRoutingMode,
+                        onToggleAutoSwitch = onToggleAutoSwitch,
+                        onUpdateLocalPort = onUpdateLocalPort,
+                        onScanLocal = onScanLocal,
+                        onActivateProbe = onActivateProbe
+                    )
+                }
+
+                if (providers.isEmpty()) {
+                    item(key = "empty_providers") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Ouvrir le catalogue", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Aucun profil enregistré",
+                                style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
+                            )
+                            Text(
+                                text = "Ajoutez un service API du catalogue (Mode A) ou détectez votre serveur local ci-dessus (Mode B).",
+                                style = MaterialTheme.typography.bodySmall.copy(color = palette.textSecondary)
+                            )
+                            Button(
+                                onClick = { subTab = 1 },
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.secondary, contentColor = palette.background),
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Text("Ouvrir le catalogue", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(bottom = 80.dp)
-                ) {
+                } else {
                     itemsIndexed(providers, key = { _, p -> p.id }) { index, provider ->
                         ProviderRowCard(
                             provider = provider,
@@ -253,13 +267,12 @@ fun ProvidersScreen(
                 }
             }
         } else {
-            // Free Quota Catalog (15 bundled entries + JSON replace import)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(CyberAmber.copy(alpha = 0.12f))
-                    .border(1.dp, CyberAmber.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                    .background(palette.secondary.copy(alpha = 0.12f))
+                    .border(1.dp, palette.secondary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -267,7 +280,7 @@ fun ProvidersScreen(
                 Text(
                     text = "⚠ ${catalog.disclaimer}",
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = CyberAmber,
+                        color = palette.secondary,
                         fontWeight = FontWeight.Bold
                     ),
                     modifier = Modifier.weight(1f)
@@ -277,15 +290,15 @@ fun ProvidersScreen(
                         onClick = { catalogPicker.launch(arrayOf("application/json", "*/*")) },
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.primary)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Importer JSON")
+                        Text("Importer JSON", color = palette.primary)
                     }
                     IconButton(
                         onClick = onResetCatalog,
                         modifier = Modifier.size(48.dp)
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Restaurer catalogue", tint = TextSecondary)
+                        Icon(Icons.Filled.Refresh, contentDescription = "Restaurer catalogue", tint = palette.textSecondary)
                     }
                 }
             }
@@ -318,7 +331,7 @@ fun ProvidersScreen(
     }
 
     editingProvider?.let { draft ->
-        ProviderEditorDialog(
+        ResponsiveProviderEditorDialog(
             initial = draft,
             onDismiss = { editingProvider = null },
             onSave = { updated, apiKey ->
@@ -340,14 +353,15 @@ private fun SubTabChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .height(48.dp)
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) CyberAmber else RackSurface)
-            .border(1.dp, if (selected) CyberAmber else RackBorder, RoundedCornerShape(8.dp))
+            .background(if (selected) palette.secondary else palette.surface)
+            .border(1.dp, if (selected) palette.secondary else palette.border, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -355,7 +369,7 @@ private fun SubTabChip(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(
-                color = if (selected) VoidBlack else TextPrimary,
+                color = if (selected) palette.background else palette.textPrimary,
                 fontWeight = FontWeight.Bold
             )
         )
@@ -376,25 +390,26 @@ private fun ProviderRowCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val palette = LocalStudioPalette.current
+    val isLocal = provider.looksLocal()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(RackSurface)
+            .background(palette.surface)
             .border(
                 1.dp,
-                if (provider.enabled) RackBorder else NeonCoral.copy(alpha = 0.35f),
+                if (provider.enabled) palette.border else palette.danger.copy(alpha = 0.35f),
                 RoundedCornerShape(10.dp)
             )
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Reorder controls (Up/Down)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "#${index + 1}",
-                style = MaterialTheme.typography.labelMedium.copy(color = CyberAmber, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(color = palette.secondary, fontWeight = FontWeight.Bold),
                 modifier = Modifier.width(24.dp)
             )
             IconButton(
@@ -405,7 +420,7 @@ private fun ProviderRowCard(
                 Icon(
                     Icons.Filled.ArrowUpward,
                     contentDescription = "Monter",
-                    tint = if (!isFirst) TextPrimary else TextMuted.copy(alpha = 0.3f),
+                    tint = if (!isFirst) palette.textPrimary else palette.textMuted.copy(alpha = 0.3f),
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -417,7 +432,7 @@ private fun ProviderRowCard(
                 Icon(
                     Icons.Filled.ArrowDownward,
                     contentDescription = "Descendre",
-                    tint = if (!isLast) TextPrimary else TextMuted.copy(alpha = 0.3f),
+                    tint = if (!isLast) palette.textPrimary else palette.textMuted.copy(alpha = 0.3f),
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -426,38 +441,38 @@ private fun ProviderRowCard(
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = provider.name,
-                    style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary),
+                    style = MaterialTheme.typography.titleSmall.copy(color = palette.textPrimary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = KeystoreSecretVault.maskKey(provider.hasApiKey),
+                    text = if (isLocal) "LOCAL" else KeystoreSecretVault.maskKey(provider.hasApiKey),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = if (provider.hasApiKey) NeonMint else TextMuted
+                        color = if (isLocal) palette.secondary else if (provider.hasApiKey) palette.positive else palette.textMuted
                     )
                 )
                 provider.lastLatencyMs?.let { ms ->
                     Text(
                         text = "${ms}ms",
-                        style = MaterialTheme.typography.labelSmall.copy(color = ElectricCyan, fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelSmall.copy(color = palette.primary, fontWeight = FontWeight.Bold)
                     )
                 }
             }
             Text(
-                text = "Modèle : ${provider.modelId.ifBlank { "Auto (à découvrir)" }} · ${provider.baseUrl}",
-                style = MaterialTheme.typography.labelSmall.copy(color = TextSecondary),
+                text = "Modèle : ${provider.modelId.ifBlank { "Auto" }} · T=${provider.temperature} · ${provider.maxTokens}t",
+                style = MaterialTheme.typography.labelSmall.copy(color = palette.textSecondary),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             provider.lastError?.let { err ->
                 Text(
                     text = "⚠ $err",
-                    style = MaterialTheme.typography.labelSmall.copy(color = NeonCoral),
+                    style = MaterialTheme.typography.labelSmall.copy(color = palette.danger),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -468,22 +483,22 @@ private fun ProviderRowCard(
             checked = provider.enabled,
             onCheckedChange = { onToggleEnabled() },
             colors = SwitchDefaults.colors(
-                checkedThumbColor = VoidBlack,
-                checkedTrackColor = ElectricCyan
+                checkedThumbColor = palette.background,
+                checkedTrackColor = palette.primary
             )
         )
 
         IconButton(onClick = onDiscoverModels, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Sync, contentDescription = "Découvrir modèles", tint = ElectricCyan, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Sync, contentDescription = "Découvrir modèles", tint = palette.primary, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onTest, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.NetworkCheck, contentDescription = "Tester", tint = NeonMint, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.NetworkCheck, contentDescription = "Tester", tint = palette.positive, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Edit, contentDescription = "Éditer", tint = TextPrimary, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Edit, contentDescription = "Éditer", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Delete, contentDescription = "Supprimer", tint = NeonCoral, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Delete, contentDescription = "Supprimer", tint = palette.danger, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -495,35 +510,36 @@ private fun CatalogEntryCard(
     onOpenSignup: () -> Unit,
     onAdd: () -> Unit
 ) {
+    val palette = LocalStudioPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(RackSurface)
-            .border(1.dp, RackBorder, RoundedCornerShape(10.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = "$rank.",
-            style = MaterialTheme.typography.labelMedium.copy(color = CyberAmber, fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(color = palette.secondary, fontWeight = FontWeight.Bold),
             modifier = Modifier.width(24.dp)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.name,
-                style = MaterialTheme.typography.titleSmall.copy(color = TextPrimary)
+                style = MaterialTheme.typography.titleSmall.copy(color = palette.textPrimary)
             )
             Text(
                 text = entry.quota,
-                style = MaterialTheme.typography.labelSmall.copy(color = NeonMint)
+                style = MaterialTheme.typography.labelSmall.copy(color = palette.positive)
             )
             Text(
                 text = entry.baseUrl,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
-                    color = TextMuted,
+                    color = palette.textMuted,
                     fontSize = 9.sp
                 ),
                 maxLines = 1,
@@ -534,13 +550,13 @@ private fun CatalogEntryCard(
             onClick = onOpenSignup,
             modifier = Modifier.height(48.dp)
         ) {
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.textSecondary)
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Obtenir une clé")
+            Text("Obtenir une clé", color = palette.textPrimary)
         }
         Button(
             onClick = onAdd,
-            colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = VoidBlack),
+            colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.background),
             modifier = Modifier
                 .height(48.dp)
                 .testTag("catalog_add_${entry.id}")
@@ -550,193 +566,3 @@ private fun CatalogEntryCard(
     }
 }
 
-@Composable
-private fun ProviderEditorDialog(
-    initial: ProviderConfig,
-    onDismiss: () -> Unit,
-    onSave: (ProviderConfig, String?) -> Result<Unit>
-) {
-    var name by remember { mutableStateOf(initial.name) }
-    var baseUrl by remember { mutableStateOf(initial.baseUrl) }
-    var apiKey by remember { mutableStateOf("") }
-    var accountId by remember { mutableStateOf(initial.accountId) }
-    var modelId by remember { mutableStateOf(initial.modelId) }
-    var modelMode by remember { mutableStateOf(initial.modelMode) }
-    var validationError by remember { mutableStateOf<String?>(null) }
-
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = ElectricCyan,
-        unfocusedBorderColor = RackBorder,
-        focusedTextColor = TextPrimary,
-        unfocusedTextColor = TextPrimary,
-        focusedLabelColor = ElectricCyan
-    )
-
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = ConsoleSlate,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, ElectricCyan.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(16.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = if (initial.name.isBlank()) "Nouveau fournisseur" else "Configurer ${initial.name}",
-                    style = MaterialTheme.typography.titleMedium.copy(color = TextPrimary)
-                )
-
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Nom") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = baseUrl,
-                    onValueChange = {
-                        baseUrl = it
-                        validationError = null
-                    },
-                    label = { Text("URL de base compatible OpenAI (HTTPS ou LAN)") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (baseUrl.contains("{account_id}") || initial.discoveryType == "cloudflare") {
-                    OutlinedTextField(
-                        value = accountId,
-                        onValueChange = { accountId = it },
-                        label = { Text("account_id Cloudflare") },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = {
-                        Text(
-                            if (initial.hasApiKey) "Nouvelle clé API (laisser vide pour conserver)"
-                            else if (initial.requiresKey) "Clé API (chiffrée Android Keystore)"
-                            else "Clé API (facultative)"
-                        )
-                    },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Modèle :", style = MaterialTheme.typography.labelSmall.copy(color = TextSecondary))
-                    SubTabChip(
-                        label = "Auto",
-                        selected = modelMode == ModelSelectionMode.AUTO,
-                        onClick = { modelMode = ModelSelectionMode.AUTO }
-                    )
-                    SubTabChip(
-                        label = "Manuel",
-                        selected = modelMode == ModelSelectionMode.MANUAL,
-                        onClick = { modelMode = ModelSelectionMode.MANUAL }
-                    )
-                }
-
-                OutlinedTextField(
-                    value = modelId,
-                    onValueChange = { modelId = it },
-                    label = { Text("ID modèle (optionnel en mode Auto)") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (initial.cachedModels.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        initial.cachedModels.take(12).forEach { m ->
-                            Box(
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .height(48.dp)
-                                    .padding(vertical = 8.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (modelId == m) ElectricCyan else RackSurfaceElevated)
-                                    .clickable {
-                                        modelId = m
-                                        modelMode = ModelSelectionMode.MANUAL
-                                    }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = m,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        color = if (modelId == m) VoidBlack else TextPrimary
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-
-                validationError?.let { err ->
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.labelSmall.copy(color = NeonCoral)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
-                        Text("Annuler", color = TextSecondary)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            val updated = initial.copy(
-                                name = name,
-                                baseUrl = baseUrl,
-                                accountId = accountId,
-                                modelId = modelId,
-                                modelMode = modelMode
-                            )
-                            val keyArg = if (apiKey.isNotBlank()) apiKey else null
-                            onSave(updated, keyArg).onFailure {
-                                validationError = it.message
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ElectricCyan,
-                            contentColor = VoidBlack
-                        ),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("Enregistrer", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-    }
-}

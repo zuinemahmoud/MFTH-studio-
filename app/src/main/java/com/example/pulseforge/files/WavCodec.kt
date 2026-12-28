@@ -9,18 +9,34 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Pure Kotlin WAV encoder/decoder supporting PCM 16-bit, 24-bit, and IEEE Float 32-bit.
- * Always outputs standard stereo 16-bit PCM WAV files inside app storage.
+ * Optional RIFF LIST/INFO metadata appended cleanly after the PCM `data` chunk.
+ * Remains 100% compatible with strict PCM readers expecting `fmt ` and `data` first.
+ */
+data class WavMetadata(
+    val title: String = "",
+    val artist: String = "",
+    val software: String = "PulseForge MFTH Studio",
+    val comment: String = ""
+) {
+    fun hasAnyContent(): Boolean =
+        title.isNotBlank() || artist.isNotBlank() || software.isNotBlank() || comment.isNotBlank()
+}
+
+/**
+ * Pure Kotlin WAV encoder/decoder supporting PCM 16-bit, 24-bit, IEEE Float 32-bit,
+ * and optional RIFF LIST/INFO metadata chunks.
  */
 object WavCodec {
 
     private const val MAX_DECODE_BYTES = 48 * 1024 * 1024 // 48 MB safety cap (~4 min stereo 48k)
 
-    fun encodePcm16(buffer: SampleBuffer): ByteArray {
+    fun encodePcm16(buffer: SampleBuffer, metadata: WavMetadata? = null): ByteArray {
         val stereo = buffer.ensureStereo()
         val sampleCount = stereo.interleavedPcm.size
         val dataSize = sampleCount * 2
-        val totalSize = 44 + dataSize
+        val infoChunk = buildRiffInfoChunk(metadata)
+        val riffPayloadSize = 36 + dataSize + infoChunk.size
+        val totalSize = 8 + riffPayloadSize
         val bb = ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN)
 
         // RIFF header
@@ -28,7 +44,7 @@ object WavCodec {
         bb.put('I'.code.toByte())
         bb.put('F'.code.toByte())
         bb.put('F'.code.toByte())
-        bb.putInt(36 + dataSize)
+        bb.putInt(riffPayloadSize)
         bb.put('W'.code.toByte())
         bb.put('A'.code.toByte())
         bb.put('V'.code.toByte())
@@ -60,18 +76,23 @@ object WavCodec {
             val s = (clamped * 32767f).toInt().toShort()
             bb.putShort(s)
         }
+        if (infoChunk.isNotEmpty()) {
+            bb.put(infoChunk)
+        }
         return bb.array()
     }
 
-    fun encodePcm24(buffer: SampleBuffer): ByteArray {
+    fun encodePcm24(buffer: SampleBuffer, metadata: WavMetadata? = null): ByteArray {
         val stereo = buffer.ensureStereo()
         val sampleCount = stereo.interleavedPcm.size
         val dataSize = sampleCount * 3
-        val totalSize = 44 + dataSize
+        val infoChunk = buildRiffInfoChunk(metadata)
+        val riffPayloadSize = 36 + dataSize + infoChunk.size
+        val totalSize = 8 + riffPayloadSize
         val bb = ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN)
 
         bb.put('R'.code.toByte()); bb.put('I'.code.toByte()); bb.put('F'.code.toByte()); bb.put('F'.code.toByte())
-        bb.putInt(36 + dataSize)
+        bb.putInt(riffPayloadSize)
         bb.put('W'.code.toByte()); bb.put('A'.code.toByte()); bb.put('V'.code.toByte()); bb.put('E'.code.toByte())
 
         bb.put('f'.code.toByte()); bb.put('m'.code.toByte()); bb.put('t'.code.toByte()); bb.put(' '.code.toByte())
@@ -94,18 +115,55 @@ object WavCodec {
             bb.put(((v shr 8) and 0xFF).toByte())
             bb.put(((v shr 16) and 0xFF).toByte())
         }
+        if (infoChunk.isNotEmpty()) {
+            bb.put(infoChunk)
+        }
         return bb.array()
     }
 
-    fun writeWavAtomic(file: File, buffer: SampleBuffer) {
+    private fun buildRiffInfoChunk(metadata: WavMetadata?): ByteArray {
+        if (metadata == null || !metadata.hasAnyContent()) return ByteArray(0)
+        val entries = buildList {
+            if (metadata.title.isNotBlank()) add("INAM" to metadata.title.trim().take(120))
+            if (metadata.artist.isNotBlank()) add("IART" to metadata.artist.trim().take(120))
+            if (metadata.software.isNotBlank()) add("ISFT" to metadata.software.trim().take(120))
+            if (metadata.comment.isNotBlank()) add("ICMT" to metadata.comment.trim().take(240))
+        }
+        if (entries.isEmpty()) return ByteArray(0)
+
+        val listBody = ByteArrayOutputStream()
+        listBody.write("INFO".toByteArray(Charsets.US_ASCII))
+        for ((tag, value) in entries) {
+            val raw = value.toByteArray(Charsets.UTF_8) + byteArrayOf(0)
+            val sizeBuf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(raw.size).array()
+            listBody.write(tag.toByteArray(Charsets.US_ASCII))
+            listBody.write(sizeBuf)
+            listBody.write(raw)
+            if ((raw.size and 1) != 0) {
+                listBody.write(0) // RIFF 2-byte word alignment pad
+            }
+        }
+        val bodyBytes = listBody.toByteArray()
+        val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
+        header.put('L'.code.toByte()); header.put('I'.code.toByte()); header.put('S'.code.toByte()); header.put('T'.code.toByte())
+        header.putInt(bodyBytes.size)
+        return header.array() + bodyBytes
+    }
+
+    fun writeWavAtomic(file: File, buffer: SampleBuffer, metadata: WavMetadata? = null) {
         val parent = file.parentFile
         if (parent != null && !parent.exists()) parent.mkdirs()
-        val bytes = encodePcm16(buffer)
+        val bytes = encodePcm16(buffer, metadata)
         val tmp = File(file.parentFile, "${file.name}.tmp")
-        FileOutputStream(tmp).use { it.write(bytes) }
-        if (!tmp.renameTo(file)) {
-            file.writeBytes(bytes)
-            tmp.delete()
+        try {
+            FileOutputStream(tmp).use { it.write(bytes) }
+            if (!tmp.renameTo(file)) {
+                file.writeBytes(bytes)
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
+            runCatching { tmp.delete() }
+            throw t
         }
     }
 

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
@@ -55,6 +56,10 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Piano
@@ -89,11 +94,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pulseforge.ai.ContextualAiSuggestion
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.audio.AiChainPreset
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.audio.MixerConsolePreset
 import com.example.pulseforge.audio.StudioPresets
+import com.example.pulseforge.providers.AiRoutingMode
 import com.example.ui.theme.LocalStudioPalette
 import com.example.ui.theme.StudioThemePreset
 import com.example.ui.theme.paletteForTheme
@@ -143,6 +150,15 @@ fun FloatingSmartMenuOverlay(
     onOpenAiTab: () -> Unit,
     onOpenProvidersTab: () -> Unit,
     onOpenHelp: () -> Unit,
+    onOpenWiki: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
+    onOpenPresetLibrary: () -> Unit = {},
+    routingMode: AiRoutingMode = AiRoutingMode.CLOUD_FIRST,
+    onSelectRoutingMode: (AiRoutingMode) -> Unit = {},
+    contextualSuggestions: List<ContextualAiSuggestion> = emptyList(),
+    onTriggerSuggestion: (ContextualAiSuggestion) -> Unit = {},
+    lowPowerMode: Boolean = false,
+    onToggleLowPower: (Boolean) -> Unit = {},
     onPanicAudio: () -> Unit
 ) {
     BackHandler(enabled = visible) { onDismiss() }
@@ -328,6 +344,29 @@ fun FloatingSmartMenuOverlay(
                                 .weight(1f)
                                 .testTag("floating_ai_prompt_input")
                         )
+                        val isLocalPref = routingMode == AiRoutingMode.LOCAL_FIRST || routingMode == AiRoutingMode.LOCAL_ONLY
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isLocalPref) palette.secondary.copy(alpha = 0.2f) else palette.primary.copy(alpha = 0.16f))
+                                .border(1.dp, if (isLocalPref) palette.secondary else palette.primary, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onSelectRoutingMode(if (isLocalPref) AiRoutingMode.CLOUD_FIRST else AiRoutingMode.LOCAL_FIRST)
+                                }
+                                .padding(horizontal = 8.dp)
+                                .testTag("floating_ai_mode_chip"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isLocalPref) "Mode B" else "Mode A",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (isLocalPref) palette.secondary else palette.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
@@ -343,6 +382,47 @@ fun FloatingSmartMenuOverlay(
                                 tint = palette.background,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+
+                    if (contextualSuggestions.isNotEmpty()) {
+                        val firstSug = contextualSuggestions.first()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.primary.copy(alpha = 0.10f))
+                                .border(1.dp, palette.primary.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onTriggerSuggestion(firstSug)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("smart_contextual_suggestion"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Filled.Lightbulb, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${firstSug.title} (${firstSug.badge})",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.primary,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = firstSug.subtitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = palette.textSecondary,
+                                        fontSize = 10.sp
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -962,6 +1042,9 @@ fun FloatingSmartMenuOverlay(
                         SmartToolChip("Sauver", Icons.Filled.Save, palette.positive) {
                             onSaveNow(); onDismiss()
                         }
+                        SmartToolChip("Presets", Icons.Filled.LibraryMusic, palette.secondary) {
+                            onDismiss(); onOpenPresetLibrary()
+                        }
                         SmartToolChip("Diag & 5 min", Icons.Filled.GraphicEq, palette.positive) {
                             onDismiss(); onOpenDiagnostic()
                         }
@@ -976,6 +1059,19 @@ fun FloatingSmartMenuOverlay(
                         }
                         SmartToolChip("Fournisseurs", Icons.Filled.Hub, palette.textSecondary) {
                             onDismiss(); onOpenProvidersTab()
+                        }
+                        SmartToolChip("Wiki IA", Icons.Filled.MenuBook, palette.secondary) {
+                            onDismiss(); onOpenWiki()
+                        }
+                        SmartToolChip("À propos MFTH", Icons.Filled.Info, palette.primary) {
+                            onDismiss(); onOpenAbout()
+                        }
+                        SmartToolChip(
+                            label = if (lowPowerMode) "Éco ON" else "Éco OFF",
+                            icon = Icons.Filled.BatterySaver,
+                            tint = if (lowPowerMode) palette.positive else palette.textSecondary
+                        ) {
+                            onToggleLowPower(!lowPowerMode)
                         }
                         SmartToolChip("Aide", Icons.AutoMirrored.Filled.HelpOutline, palette.secondary) {
                             onDismiss(); onOpenHelp()

@@ -1,6 +1,10 @@
 package com.example.pulseforge.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,18 +41,25 @@ import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,9 +67,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.pulseforge.ai.AiAndProvidersViewModel
+import com.example.pulseforge.ai.ContextualAiSuggestion
 import com.example.pulseforge.ai.QuickActionDef
 import com.example.pulseforge.ai.QuickActionKind
 import com.example.pulseforge.ai.QuickActionsRegistry
+import com.example.pulseforge.ai.SmartSuggestionEngine
+import com.example.pulseforge.ai.SuggestionKind
 import com.example.pulseforge.audio.AutoCurvePreset
 import com.example.pulseforge.audio.AutomationEvaluator
 import com.example.pulseforge.audio.MixerConsolePreset
@@ -65,12 +80,14 @@ import com.example.pulseforge.audio.StudioPresets
 import com.example.pulseforge.commands.AddNotesBatchCommand
 import com.example.pulseforge.commands.CompositeCommand
 import com.example.pulseforge.commands.SetChannelMutedExplicitCommand
+import com.example.pulseforge.files.PortableProfileManager
 import com.example.pulseforge.files.SamplesViewModel
 import com.example.pulseforge.mastering.MasteringViewModel
 import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.NoteEvent
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.model.StepData
+import com.example.pulseforge.providers.AiRoutingMode
 import com.example.pulseforge.sequencer.SequencerViewModel
 import com.example.pulseforge.ui.ai.AiAssistantScreen
 import com.example.pulseforge.ui.ai.CustomizeQuickActionsDialog
@@ -86,6 +103,7 @@ import com.example.pulseforge.ui.samples.SamplesScreen
 import com.example.pulseforge.ui.score.ScoreScreen
 import com.example.ui.theme.LocalStudioPalette
 import com.example.ui.theme.StudioThemePreset
+import kotlinx.coroutines.delay
 
 private enum class PulseTab(val label: String, val icon: ImageVector, val tag: String) {
     RACK("Rack", Icons.Filled.GridView, "tab_rack"),
@@ -113,9 +131,12 @@ fun PulseForgeScreen(
     masteringViewModel: MasteringViewModel,
     activeTheme: StudioThemePreset = StudioThemePreset.CYBER_AMBER,
     onSelectTheme: (StudioThemePreset) -> Unit = {},
+    initialShortcutTab: String? = null,
+    onShortcutConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
+    val haptic = LocalHapticFeedback.current
     val project by viewModel.project.collectAsStateWithLifecycle()
     val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
@@ -124,6 +145,7 @@ fun PulseForgeScreen(
     val midiDevices by viewModel.midiDevices.collectAsStateWithLifecycle()
     val midiConnectedName by viewModel.midiConnectedName.collectAsStateWithLifecycle()
     val midiLastEvent by viewModel.midiLastEvent.collectAsStateWithLifecycle()
+    val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
 
     val catalog by aiViewModel.catalog.collectAsStateWithLifecycle()
     val providers by aiViewModel.providers.collectAsStateWithLifecycle()
@@ -134,9 +156,23 @@ fun PulseForgeScreen(
     val budget by aiViewModel.budget.collectAsStateWithLifecycle()
     val includeMeters by aiViewModel.includeMeters.collectAsStateWithLifecycle()
     val pinnedQuickIds by aiViewModel.pinnedQuickActionIds.collectAsStateWithLifecycle()
+    val pinnedQuickOrder by aiViewModel.pinnedQuickActionOrder.collectAsStateWithLifecycle()
     val statusBanner by aiViewModel.statusBanner.collectAsStateWithLifecycle()
     val lastUserPrompt by aiViewModel.lastUserPrompt.collectAsStateWithLifecycle()
     val stressTest by viewModel.stressTest.collectAsStateWithLifecycle()
+    val lowPowerMode by viewModel.lowPowerMode.collectAsStateWithLifecycle()
+    val routingMode by aiViewModel.routingMode.collectAsStateWithLifecycle()
+    val autoSwitchMode by aiViewModel.autoSwitchMode.collectAsStateWithLifecycle()
+    val customSystemGuidance by aiViewModel.customSystemGuidance.collectAsStateWithLifecycle()
+    val localPortInput by aiViewModel.localPortInput.collectAsStateWithLifecycle()
+    val localProbes by aiViewModel.localProbes.collectAsStateWithLifecycle()
+    val localScanBusy by aiViewModel.localScanBusy.collectAsStateWithLifecycle()
+    val streamingPreviewText by aiViewModel.streamingPreviewText.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val mfthPrefs = remember(context) {
+        context.getSharedPreferences("pulseforge_mfth", Context.MODE_PRIVATE)
+    }
 
     var activeTab by remember { mutableStateOf(PulseTab.RACK) }
     var editingStep by remember { mutableStateOf<StepEditTarget?>(null) }
@@ -147,10 +183,45 @@ fun PulseForgeScreen(
     var showMidiDialog by remember { mutableStateOf(false) }
     var showQuickHub by remember { mutableStateOf(false) }
     var showQuickHelp by remember { mutableStateOf(false) }
+    var showInteractiveWiki by remember { mutableStateOf(false) }
+    var showAboutMfth by remember { mutableStateOf(false) }
+    var showPresetLibrary by remember { mutableStateOf(false) }
+    var showTutorial by rememberSaveable {
+        mutableStateOf(!mfthPrefs.getBoolean("tutorial_seen_v1", false))
+    }
+    var showSplash by rememberSaveable { mutableStateOf(!lowPowerMode) }
     var showContextualActions by remember { mutableStateOf(false) }
     var showSmartMenu by remember { mutableStateOf(false) }
     var userHidQuickStrip by remember { mutableStateOf<Boolean?>(null) }
     var phaseNotice by remember { mutableStateOf<Triple<String, String, Boolean>?>(null) }
+    var dismissedSuggestionIds by remember { mutableStateOf(emptySet<String>()) }
+    var quickFeedbackBanner by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (showSplash) {
+            delay(950L)
+            showSplash = false
+        }
+    }
+
+    LaunchedEffect(initialShortcutTab) {
+        if (!initialShortcutTab.isNullOrBlank()) {
+            when (initialShortcutTab) {
+                "rack" -> activeTab = PulseTab.RACK
+                "mixer" -> activeTab = PulseTab.MIXER
+                "ai" -> activeTab = PulseTab.AI
+                "diag" -> showDiagnostic = true
+            }
+            onShortcutConsumed()
+        }
+    }
+
+    LaunchedEffect(quickFeedbackBanner) {
+        if (quickFeedbackBanner != null) {
+            delay(3600L)
+            quickFeedbackBanner = null
+        }
+    }
 
     BackHandler(enabled = showSmartMenu || activeTab != PulseTab.RACK) {
         if (showSmartMenu) {
@@ -161,14 +232,73 @@ fun PulseForgeScreen(
     }
 
     val handleQuickAction: (QuickActionDef) -> Unit = { action ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (action.kind == QuickActionKind.LOCAL) {
             action.buildLocalCommand?.invoke(project)?.let { cmd ->
                 viewModel.execute(cmd, recordUndo = true)
+                quickFeedbackBanner = "${action.label} appliqué" to true
             }
         } else {
             activeTab = PulseTab.AI
             aiViewModel.sendPrompt(action.aiPrompt, project, telemetry)
         }
+    }
+
+    val triggerSuggestion: (ContextualAiSuggestion) -> Unit = { sug ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        when (sug.kind) {
+            SuggestionKind.ENABLE_STABLE_AUDIO -> {
+                viewModel.setStableBufferMode(true)
+                viewModel.resetUnderruns()
+                quickFeedbackBanner = "Audio Stable activé" to false
+            }
+            SuggestionKind.OPEN_PRESETS -> showPresetLibrary = true
+            SuggestionKind.LOCAL_COMMAND -> {
+                QuickActionsRegistry.allActions.firstOrNull { it.id == sug.payload }?.let(handleQuickAction)
+            }
+            SuggestionKind.AI_PROMPT -> {
+                val qa = QuickActionsRegistry.allActions.firstOrNull { it.id == sug.payload }
+                if (qa != null) {
+                    handleQuickAction(qa)
+                } else {
+                    activeTab = PulseTab.AI
+                    aiViewModel.sendPrompt(sug.payload, project, telemetry)
+                }
+            }
+        }
+    }
+
+    val activeTabId = when (activeTab) {
+        PulseTab.RACK -> "rack"
+        PulseTab.MIXER -> "mixer"
+        PulseTab.SAMPLES -> "samples"
+        PulseTab.AUTO -> "auto"
+        PulseTab.LIVE -> "live"
+        PulseTab.SCORE -> "score"
+        PulseTab.MASTERING -> "mastering"
+        PulseTab.AI -> "ai"
+        PulseTab.PROVIDERS -> "providers"
+    }
+
+    val cpuBucket = (telemetry.cpuLoadPercent / 10f).toInt()
+    val smartSuggestions = remember(
+        project,
+        telemetry.underrunCount,
+        telemetry.isBluetoothOutput,
+        telemetry.stableBufferMode,
+        cpuBucket,
+        activeTabId,
+        routingMode,
+        providers,
+        dismissedSuggestionIds
+    ) {
+        SmartSuggestionEngine.buildSuggestions(
+            project = project,
+            telemetry = telemetry,
+            activeTabId = activeTabId,
+            routingMode = routingMode,
+            providers = providers
+        ).filterNot { it.id in dismissedSuggestionIds }
     }
 
     val contextualActionsForCurrentTab = remember(activeTab, project) {
@@ -177,9 +307,15 @@ fun PulseForgeScreen(
             onTriggerQuickActionId = { id ->
                 QuickActionsRegistry.allActions.firstOrNull { it.id == id }?.let(handleQuickAction)
             },
-            onApplyMixerPreset = viewModel::applyMixerPreset,
+            onApplyMixerPreset = { preset ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                viewModel.applyMixerPreset(preset)
+                quickFeedbackBanner = "Mixeur : ${preset.label}" to true
+            },
             onApplyAutoPreset = { preset ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 viewModel.applyAutomationCurvePreset(AutomationEvaluator.TARGET_MASTER_CUTOFF, preset)
+                quickFeedbackBanner = "Courbe ${preset.label} appliquée" to true
             },
             onRunChainPreset = { preset ->
                 activeTab = PulseTab.AI
@@ -198,7 +334,7 @@ fun PulseForgeScreen(
         )
     }
     val smartAiQuickActions = remember {
-        QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }.take(10)
+        QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }.take(12)
     }
 
     BoxWithConstraints(
@@ -387,6 +523,7 @@ fun PulseForgeScreen(
                     if (!compactWorkspace) {
                         QuickActionsStrip(
                             pinnedIds = pinnedQuickIds,
+                            pinnedOrder = pinnedQuickOrder,
                             onTriggerQuickAction = handleQuickAction,
                             onOpenCustomize = { showCustomizeQa = true }
                         )
@@ -617,7 +754,16 @@ fun PulseForgeScreen(
                         canRegenerate = lastUserPrompt != null,
                         onRegenerateLast = { aiViewModel.regenerateLastPrompt(project, telemetry) },
                         onClearChat = aiViewModel::clearChat,
-                        onOpenHelp = { showQuickHelp = true },
+                        onOpenHelp = { showInteractiveWiki = true },
+                        routingMode = routingMode,
+                        streamingPreviewText = streamingPreviewText,
+                        customSystemGuidance = customSystemGuidance,
+                        onSelectRoutingMode = aiViewModel::setRoutingMode,
+                        onApplySystemPromptPreset = aiViewModel::applySystemPromptPreset,
+                        onSaveSystemGuidance = aiViewModel::setCustomSystemGuidance,
+                        contextualSuggestions = smartSuggestions,
+                        onTriggerSuggestion = triggerSuggestion,
+                        onDismissSuggestion = { sugId -> dismissedSuggestionIds = dismissedSuggestionIds + sugId },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -627,6 +773,16 @@ fun PulseForgeScreen(
                         providers = providers,
                         catalog = catalog,
                         statusBanner = statusBanner,
+                        routingMode = routingMode,
+                        autoSwitchMode = autoSwitchMode,
+                        localPortInput = localPortInput,
+                        localProbes = localProbes,
+                        localScanBusy = localScanBusy,
+                        onSelectRoutingMode = aiViewModel::setRoutingMode,
+                        onToggleAutoSwitch = aiViewModel::setAutoSwitchMode,
+                        onUpdateLocalPort = aiViewModel::updateLocalPortInput,
+                        onScanLocal = aiViewModel::scanLocalServers,
+                        onActivateProbe = aiViewModel::activateLocalProbe,
                         onClearBanner = aiViewModel::clearStatusBanner,
                         onSaveProvider = aiViewModel::saveProvider,
                         onDeleteProvider = aiViewModel::deleteProvider,
@@ -647,17 +803,7 @@ fun PulseForgeScreen(
         // Adaptive Intelligent Floating AI Menu Overlay (right drawer in landscape, bottom sheet in portrait)
         FloatingSmartMenuOverlay(
             visible = showSmartMenu,
-            activeTabId = when (activeTab) {
-                PulseTab.RACK -> "rack"
-                PulseTab.MIXER -> "mixer"
-                PulseTab.SAMPLES -> "samples"
-                PulseTab.AUTO -> "auto"
-                PulseTab.LIVE -> "live"
-                PulseTab.SCORE -> "score"
-                PulseTab.MASTERING -> "mastering"
-                PulseTab.AI -> "ai"
-                PulseTab.PROVIDERS -> "providers"
-            },
+            activeTabId = activeTabId,
             activeTabLabel = activeTab.label,
             bpm = project.bpm,
             telemetry = telemetry,
@@ -727,8 +873,64 @@ fun PulseForgeScreen(
             onOpenAiTab = { activeTab = PulseTab.AI },
             onOpenProvidersTab = { activeTab = PulseTab.PROVIDERS },
             onOpenHelp = { showQuickHelp = true },
+            onOpenWiki = { showInteractiveWiki = true },
+            onOpenAbout = { showAboutMfth = true },
+            onOpenPresetLibrary = { showPresetLibrary = true },
+            routingMode = routingMode,
+            onSelectRoutingMode = aiViewModel::setRoutingMode,
+            contextualSuggestions = smartSuggestions,
+            onTriggerSuggestion = triggerSuggestion,
+            lowPowerMode = lowPowerMode,
+            onToggleLowPower = viewModel::setLowPowerMode,
             onPanicAudio = viewModel::panicAudio
         )
+
+        // Subtle Quick Action / Preset confirmation + 1-tap Undo banner (BottomStart)
+        AnimatedVisibility(
+            visible = quickFeedbackBanner != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 14.dp, bottom = 14.dp, end = 84.dp)
+        ) {
+            quickFeedbackBanner?.let { (label, undoable) ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.console.copy(alpha = 0.96f),
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .border(1.dp, palette.secondary.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                        .testTag("quick_feedback_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            modifier = Modifier.widthIn(max = 220.dp)
+                        )
+                        if (undoable && canUndo) {
+                            TextButton(
+                                onClick = {
+                                    viewModel.undo()
+                                    quickFeedbackBanner = null
+                                },
+                                modifier = Modifier.testTag("quick_feedback_undo_button")
+                            ) {
+                                Text("Annuler", color = palette.secondary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         // Persistent floating Smart Hub button available across all tabs
         SmartFloatingTriggerButton(
@@ -739,6 +941,11 @@ fun PulseForgeScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 14.dp, bottom = 12.dp)
+        )
+
+        MfthSplashOverlay(
+            visible = showSplash,
+            onDismiss = { showSplash = false }
         )
     }
 
@@ -787,7 +994,11 @@ fun PulseForgeScreen(
     if (showCustomizeQa) {
         CustomizeQuickActionsDialog(
             pinnedIds = pinnedQuickIds,
+            pinnedOrder = pinnedQuickOrder,
             onToggleId = aiViewModel::togglePinnedQuickAction,
+            onMoveUp = aiViewModel::movePinnedQuickActionUp,
+            onMoveDown = aiViewModel::movePinnedQuickActionDown,
+            onResetDefault = aiViewModel::resetPinnedQuickActionsToDefault,
             onDismiss = { showCustomizeQa = false }
         )
     }
@@ -846,8 +1057,32 @@ fun PulseForgeScreen(
             },
             onOpenDiagnostic = { showDiagnostic = true },
             onOpenHelp = { showQuickHelp = true },
+            onOpenWiki = { showInteractiveWiki = true },
+            onOpenAbout = { showAboutMfth = true },
+            onOpenPresetLibrary = { showPresetLibrary = true },
             onPanicAudio = viewModel::panicAudio,
             onDismiss = { showQuickHub = false }
+        )
+    }
+
+    if (showPresetLibrary) {
+        PresetLibraryDialog(
+            presets = userPresets,
+            projectName = project.name,
+            currentBpm = project.bpm,
+            onApplyPreset = { preset ->
+                viewModel.applyCustomPreset(preset)
+                quickFeedbackBanner = "Preset « ${preset.name} » appliqué" to true
+            },
+            onSaveCurrentProject = viewModel::saveCurrentAsPreset,
+            onUpdatePreset = viewModel::updateCustomPreset,
+            onDuplicatePreset = viewModel::duplicateCustomPreset,
+            onDeletePreset = viewModel::deleteCustomPreset,
+            onToggleFavorite = viewModel::togglePresetFavorite,
+            onExportBackupJson = viewModel::exportPresetsBackupJson,
+            onExportSinglePresetJson = viewModel::exportSinglePresetJson,
+            onImportBackupJson = viewModel::importPresetsBackupJson,
+            onDismiss = { showPresetLibrary = false }
         )
     }
 
@@ -855,6 +1090,81 @@ fun PulseForgeScreen(
         QuickHelpDialog(
             onDismiss = { showQuickHelp = false },
             onOpenAi = { activeTab = PulseTab.AI }
+        )
+    }
+
+    if (showInteractiveWiki) {
+        InteractiveWikiDialog(
+            onNavigateTab = { tabId ->
+                activeTab = when (tabId) {
+                    "rack" -> PulseTab.RACK
+                    "mixer" -> PulseTab.MIXER
+                    "samples" -> PulseTab.SAMPLES
+                    "auto" -> PulseTab.AUTO
+                    "live" -> PulseTab.LIVE
+                    "score" -> PulseTab.SCORE
+                    "mastering" -> PulseTab.MASTERING
+                    "ai" -> PulseTab.AI
+                    "providers" -> PulseTab.PROVIDERS
+                    else -> PulseTab.RACK
+                }
+            },
+            onAskWikiAi = { question, offlineFallback, onDone ->
+                aiViewModel.askWikiWithAi(question, offlineFallback, onDone)
+            },
+            onDismiss = { showInteractiveWiki = false }
+        )
+    }
+
+    if (showAboutMfth) {
+        AboutMfthDialog(
+            lowPowerMode = lowPowerMode,
+            onToggleLowPower = viewModel::setLowPowerMode,
+            onBuildPortableProfileJson = {
+                PortableProfileManager.exportProfileJsonOrdered(
+                    theme = activeTheme,
+                    stableBufferMode = viewModel.isStableBufferModeEnabled(),
+                    lowPowerMode = lowPowerMode,
+                    routingMode = routingMode,
+                    autoSwitchAiMode = autoSwitchMode,
+                    customSystemGuidance = customSystemGuidance,
+                    pinnedQuickActionOrder = pinnedQuickOrder,
+                    providers = providers
+                )
+            },
+            onImportPortableProfileJson = { raw ->
+                PortableProfileManager.parseAndValidate(raw).map { profile ->
+                    onSelectTheme(StudioThemePreset.fromId(profile.themeId))
+                    viewModel.setStableBufferMode(profile.stableBufferMode)
+                    viewModel.setLowPowerMode(profile.lowPowerMode)
+                    aiViewModel.setRoutingMode(AiRoutingMode.fromId(profile.routingModeId))
+                    aiViewModel.setAutoSwitchMode(profile.autoSwitchAiMode)
+                    if (profile.customSystemGuidance.isNotBlank()) {
+                        aiViewModel.setCustomSystemGuidance(profile.customSystemGuidance)
+                    }
+                    if (profile.pinnedQuickActionIds.isNotEmpty()) {
+                        aiViewModel.setPinnedQuickActionOrder(profile.pinnedQuickActionIds)
+                    }
+                    aiViewModel.importNonSecretProviders(profile.nonSecretProviders)
+                    "Profil importé : thème ${profile.themeId}, ${profile.nonSecretProviders.size} profil(s) IA."
+                }
+            },
+            onOpenWiki = { showInteractiveWiki = true },
+            onDismiss = { showAboutMfth = false }
+        )
+    }
+
+    if (showTutorial && !showSplash) {
+        FirstLaunchTutorialDialog(
+            onOpenWiki = {
+                mfthPrefs.edit().putBoolean("tutorial_seen_v1", true).apply()
+                showTutorial = false
+                showInteractiveWiki = true
+            },
+            onDismiss = {
+                mfthPrefs.edit().putBoolean("tutorial_seen_v1", true).apply()
+                showTutorial = false
+            }
         )
     }
 
@@ -905,6 +1215,12 @@ private fun buildContextualActionsForTab(
         },
         ContextualActionItem("rack_rand_vel", "Vélocités aléatoires", "Dynamique vivante sur tous les pas", accentSecondary = true) {
             onTriggerQuickActionId("rand_vel")
+        },
+        ContextualActionItem("rack_groove_boost", "Swing +6 %", "Accentue le rebond rythmique (plafond 55 %)") {
+            onTriggerQuickActionId("groove_boost")
+        },
+        ContextualActionItem("rack_clear_hats", "Couper charlestons", "Désactive instantanément Closed/Open Hat (1 Undo)") {
+            onTriggerQuickActionId("clear_hats")
         }
     )
 

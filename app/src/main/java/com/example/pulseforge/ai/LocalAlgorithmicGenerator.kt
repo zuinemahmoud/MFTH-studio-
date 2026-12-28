@@ -225,6 +225,68 @@ object LocalAlgorithmicGenerator {
                     NoteEvent(note, i * 24L, 18L, if (i % 4 == 0) 110 else 86)
                 }
             )
+            low.contains("dub") -> styleBeat(
+                label = "Secours local : Groove Dub One-Drop (78 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 78f,
+                swing = 0.24f,
+                kick = listOf(0, 8, 11),
+                snare = listOf(8),
+                clap = listOf(8, 14),
+                chat = listOf(2, 6, 10, 12, 14),
+                ohat = listOf(6, 14),
+                rim = listOf(4, 12, 15),
+                bassNotes = listOf(
+                    NoteEvent(36, 0, 72, 118),
+                    NoteEvent(36, 96, 36, 104),
+                    NoteEvent(34, 168, 48, 112),
+                    NoteEvent(31, 240, 72, 114),
+                    NoteEvent(34, 336, 24, 96)
+                )
+            )
+            low.contains("funk") -> styleBeat(
+                label = "Secours local : Groove Funk Syncopé (110 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 110f,
+                swing = 0.20f,
+                kick = listOf(0, 3, 6, 10, 14),
+                snare = listOf(4, 7, 9, 12, 15),
+                clap = listOf(4, 12),
+                chat = listOf(0, 2, 3, 4, 6, 8, 10, 11, 12, 14),
+                ohat = listOf(6, 14),
+                rim = listOf(2, 5, 11, 13),
+                bassNotes = listOf(
+                    NoteEvent(33, 0, 24, 114),
+                    NoteEvent(36, 48, 24, 100),
+                    NoteEvent(40, 72, 24, 108),
+                    NoteEvent(38, 120, 36, 110),
+                    NoteEvent(33, 192, 24, 112),
+                    NoteEvent(36, 240, 24, 102),
+                    NoteEvent(43, 288, 24, 108),
+                    NoteEvent(40, 336, 24, 98)
+                )
+            )
+            low.contains("dnb") || low.contains("drum and bass") || low.contains("drum & bass") || low.contains("liquid") -> styleBeat(
+                label = "Secours local : Drum & Bass Liquid (174 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 174f,
+                swing = 0.04f,
+                kick = listOf(0, 10),
+                snare = listOf(4, 12),
+                clap = listOf(4, 12),
+                chat = (0 until 16).filter { it % 2 == 0 || it == 7 || it == 15 },
+                ohat = listOf(6, 14),
+                rim = listOf(7, 9, 15),
+                bassNotes = listOf(
+                    NoteEvent(36, 0, 96, 116),
+                    NoteEvent(38, 144, 72, 108),
+                    NoteEvent(41, 240, 96, 114),
+                    NoteEvent(39, 336, 36, 104)
+                )
+            )
             low.contains("roll") || low.contains("roulement") -> {
                 val chatSteps = List(stepsCount) { i ->
                     val isRoll = (i % 16) in listOf(6, 7, 11, 13, 14, 15)

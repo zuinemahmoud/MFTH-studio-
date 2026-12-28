@@ -1,12 +1,19 @@
 package com.example.pulseforge.audio
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Process
+import com.example.pulseforge.core.ErrorJournal
 import com.example.pulseforge.model.DrumType
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.sequencer.PatternSnapshot
@@ -131,9 +138,27 @@ class PulseAudioEngine(
     @Volatile private var pendingStableMode: Boolean = true
 
     private val probSeedLock = 0x51F7D29B
+    @Volatile private var routeDirty = false
+    private var focusRequest: AudioFocusRequest? = null
+    private var deviceCallback: AudioDeviceCallback? = null
+    private var noisyReceiver: BroadcastReceiver? = null
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                if (isPlaying) {
+                    ErrorJournal.logInfo("AudioFocus", "Pause auto suite perte AudioFocus ($change)")
+                    commandQueue.enqueue(AudioCommandQueue.CMD_PAUSE)
+                }
+            }
+        }
+    }
 
     fun startEngine() {
         if (running.getAndSet(true)) return
+        registerSystemAudioObservers()
         val thread = Thread(::runAudioLoop, "PulseForgeAudioThread")
         thread.isDaemon = true
         thread.priority = Thread.MAX_PRIORITY
@@ -143,6 +168,8 @@ class PulseAudioEngine(
 
     fun stopEngine() {
         if (!running.getAndSet(false)) return
+        unregisterSystemAudioObservers()
+        abandonAudioFocus()
         try {
             audioThread?.join(500)
         } catch (_: InterruptedException) {
@@ -152,6 +179,10 @@ class PulseAudioEngine(
     }
 
     fun play() {
+        if (!requestAudioFocus()) {
+            ErrorJournal.logWarn("AudioFocus", "Focus audio refusé par le système")
+            return
+        }
         commandQueue.enqueue(AudioCommandQueue.CMD_PLAY)
     }
 
@@ -161,6 +192,98 @@ class PulseAudioEngine(
 
     fun stop() {
         commandQueue.enqueue(AudioCommandQueue.CMD_STOP)
+        abandonAudioFocus()
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        val am = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+        return try {
+            val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener(focusListener)
+                .build()
+                .also { focusRequest = it }
+            am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        } catch (t: Throwable) {
+            ErrorJournal.logWarn("AudioFocus", "Exception AudioFocus (${t.message})")
+            true
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        val am = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val req = focusRequest ?: return
+        try {
+            am.abandonAudioFocusRequest(req)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun registerSystemAudioObservers() {
+        val ctx = context ?: return
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (am != null && deviceCallback == null) {
+            val cb = object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+                    routeDirty = true
+                }
+
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+                    routeDirty = true
+                }
+            }
+            try {
+                am.registerAudioDeviceCallback(cb, null)
+                deviceCallback = cb
+            } catch (_: Throwable) {
+            }
+        }
+        if (noisyReceiver == null) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, intent: Intent?) {
+                    if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && isPlaying) {
+                        ErrorJournal.logInfo("AudioRoute", "Casque débranché — pause auto sécurisée")
+                        commandQueue.enqueue(AudioCommandQueue.CMD_PAUSE)
+                    }
+                }
+            }
+            try {
+                val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    ctx.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    @Suppress("DEPRECATION")
+                    ctx.registerReceiver(receiver, filter)
+                }
+                noisyReceiver = receiver
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun unregisterSystemAudioObservers() {
+        val ctx = context ?: return
+        val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        deviceCallback?.let { cb ->
+            try {
+                am?.unregisterAudioDeviceCallback(cb)
+            } catch (_: Throwable) {
+            }
+            deviceCallback = null
+        }
+        noisyReceiver?.let { recv ->
+            try {
+                ctx.unregisterReceiver(recv)
+            } catch (_: Throwable) {
+            }
+            noisyReceiver = null
+        }
     }
 
     fun setBpm(bpm: Float) {
@@ -255,15 +378,27 @@ class PulseAudioEngine(
         )
     }
 
-    private fun detectBluetoothOutput(): Boolean {
+    private fun isBtAudioDevice(dev: AudioDeviceInfo?): Boolean {
+        if (dev == null) return false
+        return when (dev.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+            AudioDeviceInfo.TYPE_BLE_BROADCAST,
+            AudioDeviceInfo.TYPE_HEARING_AID -> true
+            else -> false
+        }
+    }
+
+    private fun detectBluetoothOutput(track: AudioTrack? = null): Boolean {
+        val routed = try { track?.routedDevice } catch (_: Throwable) { null }
+        if (routed != null) {
+            return isBtAudioDevice(routed)
+        }
         val am = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         return try {
-            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { dev ->
-                dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                    dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                    dev.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-            }
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isBtAudioDevice(it) }
         } catch (_: Throwable) {
             false
         }
@@ -390,7 +525,7 @@ class PulseAudioEngine(
         fun computeTargetAndCapacity(stable: Boolean, bt: Boolean): Pair<Int, Int> = when {
             bt -> 8192 to 12288 // ~170 ms target, 256 ms ceiling
             stable -> 4096 to 8192 // ~85 ms target, 170 ms ceiling
-            else -> (nativeBurst * 4).coerceIn(1024, 2048) to (nativeBurst * 8).coerceIn(2048, 4096)
+            else -> (nativeBurst * 6).coerceIn(1536, 3072) to (nativeBurst * 10).coerceIn(3072, 6144)
         }
 
         var (targetBufFrames, capacityBufFrames) = computeTargetAndCapacity(activeStableMode, activeBluetooth)
@@ -461,10 +596,11 @@ class PulseAudioEngine(
             while (running.get()) {
                 val loopStart = System.nanoTime()
 
-                // Periodically check Bluetooth output routing changes (~every 2s)
-                if (totalFramesRendered >= nextRouteCheckFrames) {
+                // Check device/Bluetooth route changes immediately via AudioDeviceCallback or every 2s
+                if (routeDirty || totalFramesRendered >= nextRouteCheckFrames) {
+                    routeDirty = false
                     nextRouteCheckFrames = totalFramesRendered + nativeSr * 2L
-                    val btNow = detectBluetoothOutput()
+                    val btNow = detectBluetoothOutput(track)
                     if (btNow != activeBluetooth) {
                         activeBluetooth = btNow
                         isBluetoothOutput = btNow
@@ -550,81 +686,95 @@ class PulseAudioEngine(
                     recreateTrackNow()
                 }
 
-                // 2. Render exact block using shared DSP engine method (with full Mixer/FX/Automations)
-                val snapshot = patternRef.get()
-                probSeed = renderBlock(
-                    outStereo = renderBuffer,
-                    frameCount = blockFrames,
-                    snapshot = snapshot,
-                    clock = clock,
-                    voices = voices,
-                    limiter = limiter,
-                    playing = playing,
-                    metronomeEnabled = metronome,
-                    masterVolume = masterVol,
-                    probSeedIn = probSeed,
-                    mixerRuntime = mixerRuntime,
-                    liveFxProcessor = liveFx,
-                    liveFxState = liveFxState
-                )
+                // 2. Render exact block (or skip DSP/FX overhead when fully idle & silent)
+                val isIdleSilent = !playing && !testTone && testToneGain <= 0.0001f && voices.lastActiveVoices == 0
+                if (isIdleSilent) {
+                    java.util.Arrays.fill(renderBuffer, 0, blockFrames * 2, 0f)
+                    peakLDecay *= 0.80f
+                    peakRDecay *= 0.80f
+                    if (peakLDecay < 0.0005f) peakLDecay = 0f
+                    if (peakRDecay < 0.0005f) peakRDecay = 0f
+                    peakLeft = peakLDecay
+                    peakRight = peakRDecay
+                    rmsLeft = 0f
+                    rmsRight = 0f
+                    activeVoices = 0
+                } else {
+                    val snapshot = patternRef.get()
+                    probSeed = renderBlock(
+                        outStereo = renderBuffer,
+                        frameCount = blockFrames,
+                        snapshot = snapshot,
+                        clock = clock,
+                        voices = voices,
+                        limiter = limiter,
+                        playing = playing,
+                        metronomeEnabled = metronome,
+                        masterVolume = masterVol,
+                        probSeedIn = probSeed,
+                        mixerRuntime = mixerRuntime,
+                        liveFxProcessor = liveFx,
+                        liveFxState = liveFxState
+                    )
 
-                // Optional pure 440 Hz sine test tone (-12 dBFS, smooth fade in/out, zero alloc)
-                if (testTone || testToneGain > 0.0001f) {
-                    val targetGain = if (testTone) 0.25f else 0f
-                    var fi = 0
-                    while (fi < blockFrames) {
-                        if (testToneGain < targetGain) {
-                            testToneGain = (testToneGain + testToneRamp).coerceAtMost(targetGain)
-                        } else if (testToneGain > targetGain) {
-                            testToneGain = (testToneGain - testToneRamp).coerceAtLeast(targetGain)
+                    // Optional pure 440 Hz sine test tone (-12 dBFS, smooth fade in/out, zero alloc)
+                    if (testTone || testToneGain > 0.0001f) {
+                        val targetGain = if (testTone) 0.25f else 0f
+                        var fi = 0
+                        while (fi < blockFrames) {
+                            if (testToneGain < targetGain) {
+                                testToneGain = (testToneGain + testToneRamp).coerceAtMost(targetGain)
+                            } else if (testToneGain > targetGain) {
+                                testToneGain = (testToneGain - testToneRamp).coerceAtLeast(targetGain)
+                            }
+                            val sample = (kotlin.math.sin(testTonePhase).toFloat() * testToneGain)
+                            testTonePhase += testToneInc
+                            if (testTonePhase >= 2.0 * kotlin.math.PI) testTonePhase -= 2.0 * kotlin.math.PI
+                            val idx = fi * 2
+                            renderBuffer[idx] = FastDspMath.sanitize(renderBuffer[idx] + sample).coerceIn(-0.98f, 0.98f)
+                            renderBuffer[idx + 1] = FastDspMath.sanitize(renderBuffer[idx + 1] + sample).coerceIn(-0.98f, 0.98f)
+                            fi++
                         }
-                        val sample = (kotlin.math.sin(testTonePhase).toFloat() * testToneGain)
-                        testTonePhase += testToneInc
-                        if (testTonePhase >= 2.0 * kotlin.math.PI) testTonePhase -= 2.0 * kotlin.math.PI
-                        val idx = fi * 2
-                        renderBuffer[idx] = FastDspMath.sanitize(renderBuffer[idx] + sample).coerceIn(-0.98f, 0.98f)
-                        renderBuffer[idx + 1] = FastDspMath.sanitize(renderBuffer[idx + 1] + sample).coerceIn(-0.98f, 0.98f)
-                        fi++
                     }
-                }
 
-                // 3. Compute metering without allocating
-                var blkPeakL = 0f
-                var blkPeakR = 0f
-                var sumSqL = 0f
-                var sumSqR = 0f
-                var i = 0
-                val n = blockFrames * 2
-                while (i < n) {
-                    val l = renderBuffer[i]
-                    val r = renderBuffer[i + 1]
-                    val al = abs(l)
-                    val ar = abs(r)
-                    if (al > blkPeakL) blkPeakL = al
-                    if (ar > blkPeakR) blkPeakR = ar
-                    sumSqL += l * l
-                    sumSqR += r * r
-                    i += 2
-                }
+                    // 3. Compute metering without allocating
+                    var blkPeakL = 0f
+                    var blkPeakR = 0f
+                    var sumSqL = 0f
+                    var sumSqR = 0f
+                    var i = 0
+                    val n = blockFrames * 2
+                    while (i < n) {
+                        val l = renderBuffer[i]
+                        val r = renderBuffer[i + 1]
+                        val al = abs(l)
+                        val ar = abs(r)
+                        if (al > blkPeakL) blkPeakL = al
+                        if (ar > blkPeakR) blkPeakR = ar
+                        sumSqL += l * l
+                        sumSqR += r * r
+                        i += 2
+                    }
 
-                peakLDecay = if (blkPeakL >= peakLDecay) blkPeakL else peakLDecay * 0.88f
-                peakRDecay = if (blkPeakR >= peakRDecay) blkPeakR else peakRDecay * 0.88f
-                peakLeft = peakLDecay
-                peakRight = peakRDecay
-                rmsLeft = sqrt(sumSqL / blockFrames)
-                rmsRight = sqrt(sumSqR / blockFrames)
-                val chTelemetryCount = minOf(snapshot.channelCount, MixerRuntime.MAX_MIX_CHANNELS)
-                telemetryChannelCount = chTelemetryCount
-                for (c in 0 until chTelemetryCount) {
-                    telemetryChPeaks[c] = mixerRuntime.channelPeakDecay[c]
-                    telemetryChRms[c] = mixerRuntime.channelRms[c]
-                    telemetryChGrDb[c] = mixerRuntime.channelGrDb[c]
+                    peakLDecay = if (blkPeakL >= peakLDecay) blkPeakL else peakLDecay * 0.88f
+                    peakRDecay = if (blkPeakR >= peakRDecay) blkPeakR else peakRDecay * 0.88f
+                    peakLeft = peakLDecay
+                    peakRight = peakRDecay
+                    rmsLeft = sqrt(sumSqL / blockFrames)
+                    rmsRight = sqrt(sumSqR / blockFrames)
+                    val chTelemetryCount = minOf(snapshot.channelCount, MixerRuntime.MAX_MIX_CHANNELS)
+                    telemetryChannelCount = chTelemetryCount
+                    for (c in 0 until chTelemetryCount) {
+                        telemetryChPeaks[c] = mixerRuntime.channelPeakDecay[c]
+                        telemetryChRms[c] = mixerRuntime.channelRms[c]
+                        telemetryChGrDb[c] = mixerRuntime.channelGrDb[c]
+                    }
+                    masterGrDb = mixerRuntime.masterGrDb
+                    liveBpm = clock.bpm.toFloat()
+                    activeVoices = voices.lastActiveVoices
+                    currentStep = clock.currentStepIndex
+                    currentTick = clock.currentTick
                 }
-                masterGrDb = mixerRuntime.masterGrDb
-                liveBpm = clock.bpm.toFloat()
-                activeVoices = voices.lastActiveVoices
-                currentStep = clock.currentStepIndex
-                currentTick = clock.currentTick
 
                 val renderElapsed = System.nanoTime() - loopStart
                 val instantCpu = ((renderElapsed / blockDurationNanos) * 100.0).toFloat().coerceIn(0f, 100f)
@@ -642,17 +792,23 @@ class PulseAudioEngine(
                         continue
                     }
 
-                    // Auto-adjust buffer size up to full track capacity on underruns
+                    // Auto-adjust buffer size up to full track capacity on active-audio underruns
                     val currentUnderruns = activeTrack.underrunCount
                     if (currentUnderruns != lastUnderruns) {
+                        val delta = (currentUnderruns - lastUnderruns).coerceAtLeast(0)
                         lastUnderruns = currentUnderruns
-                        underrunCount = (currentUnderruns - underrunBaseline).coerceAtLeast(0)
-                        if (targetBufFrames < capacityBufFrames) {
-                            targetBufFrames = (targetBufFrames + 1024).coerceAtMost(capacityBufFrames)
-                            val applied = activeTrack.setBufferSizeInFrames(targetBufFrames)
-                            if (applied > 0) {
-                                currentBufferFrames = applied
+                        if (!isIdleSilent && delta > 0) {
+                            underrunCount = (currentUnderruns - underrunBaseline).coerceAtLeast(0)
+                            if (targetBufFrames < capacityBufFrames) {
+                                targetBufFrames = (targetBufFrames + 1024).coerceAtMost(capacityBufFrames)
+                                val applied = activeTrack.setBufferSizeInFrames(targetBufFrames)
+                                if (applied > 0) {
+                                    currentBufferFrames = applied
+                                }
                             }
+                        } else {
+                            // Keep baseline aligned while idle so silent stream pauses never trigger false alerts
+                            underrunBaseline += delta
                         }
                     }
                 } else {

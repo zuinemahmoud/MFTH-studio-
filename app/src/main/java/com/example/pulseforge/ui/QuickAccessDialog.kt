@@ -33,6 +33,9 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Piano
@@ -90,6 +93,9 @@ fun QuickAccessHubDialog(
     onOpenMidi: () -> Unit,
     onOpenDiagnostic: () -> Unit,
     onOpenHelp: () -> Unit,
+    onOpenWiki: () -> Unit = {},
+    onOpenAbout: () -> Unit = {},
+    onOpenPresetLibrary: () -> Unit = {},
     onPanicAudio: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -447,6 +453,49 @@ fun QuickAccessHubDialog(
                     }
                 }
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenWiki()
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.secondary)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Wiki IA", color = palette.secondary, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenAbout()
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.primary)
+                        Spacer(Modifier.width(4.dp))
+                        Text("À propos MFTH", color = palette.primary, fontSize = 12.sp)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenPresetLibrary()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("hub_preset_library_button")
+                ) {
+                    Icon(Icons.Filled.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.secondary)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Bibliothèque de Presets JSON (Favoris & Sauvegarde)", color = palette.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+
                 Button(
                     onClick = {
                         onPanicAudio()
@@ -500,7 +549,7 @@ fun QuickHelpDialog(
         "Actions rapides contextuelles" to "Utilisez le bouton « Actions » à droite des onglets pour afficher des raccourcis dédiés à l'onglet actif (Rack, Mixeur, Auto, Partition, IA…).",
         "Rack & Piano Roll en Canvas" to "Grille et tête de lecture dessinées en Canvas pour une fluidité optimale, avec bascule instantanée Piano Roll ↔ Portée.",
         "Mixeur & Automations rapides" to "6 presets Mixeur en 1 tap (Punchy, Chaleureux, Stéréo Large, Club & Sub, Clarté, Neutre) et 5 courbes d'automation génératives.",
-        "10 Thèmes studio en direct" to "Touchez le bouton IA ou l’éclair ⚡ pour basculer entre Cyber Ambre, Synthwave, Acid Matrix, Titanium, Obsidian Rouge, Arctique, Or Impérial, Nuit Violette, Émeraude Noir et Bronze Crépuscule.",
+        "11 Thèmes studio en direct" to "Touchez le bouton IA ou l’éclair ⚡ pour basculer entre les 11 ambiances, dont Clair Studio haute lisibilité en plein jour.",
         "Assistant IA & Recettes chaînées" to "Filtrez les idées par mot-clé ou lancez une recette chaînée (groove + basse + mix + filtre) annulable en 1 seul Undo.",
         "Diagnostic & Test 5 min" to "Touchez le vumètre pour tester le sinus 440 Hz, choisir Stable / Faible latence et lancer le test de charge de 5 minutes."
     )

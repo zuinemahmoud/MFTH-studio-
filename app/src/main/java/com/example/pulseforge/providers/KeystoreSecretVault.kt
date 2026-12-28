@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.example.pulseforge.core.ErrorJournal
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -42,13 +43,17 @@ class KeystoreSecretVault(context: Context) {
             removeApiKey(providerId)
             return
         }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val iv = cipher.iv
-        val ciphertext = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
-        val encoded = Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
-            Base64.encodeToString(ciphertext, Base64.NO_WRAP)
-        prefs.edit().putString(keyPrefName(providerId), encoded).apply()
+        runCatching {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            val iv = cipher.iv
+            val ciphertext = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+            val encoded = Base64.encodeToString(iv, Base64.NO_WRAP) + ":" +
+                Base64.encodeToString(ciphertext, Base64.NO_WRAP)
+            prefs.edit().putString(keyPrefName(providerId), encoded).apply()
+        }.onFailure { err ->
+            ErrorJournal.logError("Keystore", "Chiffrement clé impossible pour $providerId (${err.javaClass.simpleName})")
+        }
     }
 
     fun getApiKey(providerId: String): String? {

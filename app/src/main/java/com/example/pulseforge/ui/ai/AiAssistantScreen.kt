@@ -29,11 +29,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
@@ -60,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -68,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.pulseforge.ai.AiChatMessage
+import com.example.pulseforge.ai.ContextualAiSuggestion
 import com.example.pulseforge.ai.FallbackBudget
 import com.example.pulseforge.ai.ParsedAiProposal
 import com.example.pulseforge.ai.QuickActionDef
@@ -75,8 +81,16 @@ import com.example.pulseforge.ai.QuickActionKind
 import com.example.pulseforge.ai.QuickActionsRegistry
 import com.example.pulseforge.audio.AiChainPreset
 import com.example.pulseforge.audio.StudioPresets
+import com.example.pulseforge.providers.AiRoutingMode
+import com.example.pulseforge.providers.AiSystemPromptPreset
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioPalette
+import java.text.Normalizer
+
+private fun normalizeAiQuery(raw: String): String {
+    val decomposed = Normalizer.normalize(raw.trim(), Normalizer.Form.NFD)
+    return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase()
+}
 
 private enum class AiIdeaCategory(val label: String) {
     ALL("Tous"),
@@ -88,7 +102,7 @@ private enum class AiIdeaCategory(val label: String) {
 private val STYLE_ACTION_IDS = setOf(
     "ai_trap", "ai_drill", "ai_house", "ai_afro", "ai_amapiano",
     "ai_rai", "ai_gnawa", "ai_reggaeton", "ai_techno", "ai_boombap",
-    "ai_synthwave", "ai_lofi"
+    "ai_synthwave", "ai_lofi", "ai_dub", "ai_funk", "ai_dnb"
 )
 
 @Composable
@@ -96,11 +110,16 @@ fun QuickActionsStrip(
     pinnedIds: Set<String>,
     onTriggerQuickAction: (QuickActionDef) -> Unit,
     onOpenCustomize: () -> Unit,
+    pinnedOrder: List<String> = pinnedIds.toList(),
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
-    val actions = remember(pinnedIds) {
-        QuickActionsRegistry.allActions.filter { it.id in pinnedIds }
+    val haptic = LocalHapticFeedback.current
+    val actions = remember(pinnedIds, pinnedOrder) {
+        val byId = QuickActionsRegistry.allActions.associateBy { it.id }
+        val ordered = pinnedOrder.mapNotNull { id -> byId[id]?.takeIf { id in pinnedIds } }
+        val extras = QuickActionsRegistry.allActions.filter { it.id in pinnedIds && it.id !in pinnedOrder }
+        ordered + extras
     }
     val scroll = rememberScrollState()
 
@@ -128,6 +147,37 @@ fun QuickActionsStrip(
             )
         }
 
+        if (actions.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 7.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenCustomize)
+                    .padding(horizontal = 12.dp)
+                    .testTag("qa_empty_hint"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Tune,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Épingler des actions rapides",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = palette.textSecondary,
+                        fontWeight = FontWeight.Medium
+                    )
+                )
+            }
+        }
+
         actions.forEach { action ->
             val isAi = action.kind == QuickActionKind.AI
             val accent = if (isAi) palette.primary else palette.secondary
@@ -139,7 +189,10 @@ fun QuickActionsStrip(
                     .clip(RoundedCornerShape(8.dp))
                     .background(accent.copy(alpha = 0.12f))
                     .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                    .clickable { onTriggerQuickAction(action) }
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTriggerQuickAction(action)
+                    }
                     .padding(horizontal = 10.dp)
                     .testTag("qa_${action.id}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -185,13 +238,24 @@ fun AiAssistantScreen(
     onClearChat: () -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onRunChainPreset: (AiChainPreset) -> Unit = {},
+    routingMode: AiRoutingMode = AiRoutingMode.CLOUD_FIRST,
+    streamingPreviewText: String = "",
+    customSystemGuidance: String = "",
+    onSelectRoutingMode: (AiRoutingMode) -> Unit = {},
+    onApplySystemPromptPreset: (AiSystemPromptPreset) -> Unit = {},
+    onSaveSystemGuidance: (String) -> Unit = {},
+    contextualSuggestions: List<ContextualAiSuggestion> = emptyList(),
+    onTriggerSuggestion: (ContextualAiSuggestion) -> Unit = {},
+    onDismissSuggestion: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
+    val haptic = LocalHapticFeedback.current
     var inputText by remember { mutableStateOf("") }
     var ideaQuery by remember { mutableStateOf("") }
     var activeQaCategory by remember { mutableStateOf(AiIdeaCategory.ALL) }
     var portraitShowIdeas by remember { mutableStateOf(false) }
+    var showSystemPromptDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(pendingProposal?.resume, pendingProposal?.actionSummaries) {
         if (pendingProposal != null) {
@@ -199,7 +263,7 @@ fun AiAssistantScreen(
         }
     }
 
-    val trimmedQuery = ideaQuery.trim()
+    val trimmedQuery = normalizeAiQuery(ideaQuery)
     val filteredAiActions = remember(activeQaCategory, trimmedQuery) {
         val aiOnly = QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.AI }
         val byCategory = when (activeQaCategory) {
@@ -210,16 +274,16 @@ fun AiAssistantScreen(
         }
         if (trimmedQuery.isEmpty()) byCategory
         else byCategory.filter {
-            it.label.contains(trimmedQuery, ignoreCase = true) ||
-                it.aiPrompt.contains(trimmedQuery, ignoreCase = true)
+            normalizeAiQuery(it.label).contains(trimmedQuery) ||
+                normalizeAiQuery(it.aiPrompt).contains(trimmedQuery)
         }
     }
     val filteredChains = remember(trimmedQuery) {
         if (trimmedQuery.isEmpty()) StudioPresets.aiChainPresets
         else StudioPresets.aiChainPresets.filter {
-            it.label.contains(trimmedQuery, ignoreCase = true) ||
-                it.subtitle.contains(trimmedQuery, ignoreCase = true) ||
-                it.stylePrompt.contains(trimmedQuery, ignoreCase = true)
+            normalizeAiQuery(it.label).contains(trimmedQuery) ||
+                normalizeAiQuery(it.subtitle).contains(trimmedQuery) ||
+                normalizeAiQuery(it.stylePrompt).contains(trimmedQuery)
         }
     }
 
@@ -285,6 +349,37 @@ fun AiAssistantScreen(
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                )
+            }
+
+            // Quick Mode A / Mode B toggle chip (1 tap)
+            val isLocalPreferred = routingMode == AiRoutingMode.LOCAL_FIRST || routingMode == AiRoutingMode.LOCAL_ONLY
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 7.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isLocalPreferred) palette.secondary.copy(alpha = 0.2f) else palette.primary.copy(alpha = 0.16f))
+                    .border(
+                        1.dp,
+                        if (isLocalPreferred) palette.secondary else palette.primary,
+                        RoundedCornerShape(8.dp)
+                    )
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectRoutingMode(if (isLocalPreferred) AiRoutingMode.CLOUD_FIRST else AiRoutingMode.LOCAL_FIRST)
+                    }
+                    .padding(horizontal = 10.dp)
+                    .testTag("ai_quick_routing_toggle"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isLocalPreferred) "Mode B · Local" else "Mode A · API",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = if (isLocalPreferred) palette.secondary else palette.primary,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -363,6 +458,20 @@ fun AiAssistantScreen(
             }
 
             IconButton(
+                onClick = { showSystemPromptDialog = true },
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("ai_system_prompt_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Tune,
+                    contentDescription = "Prompt système et priorité Local/API (${routingMode.label})",
+                    tint = palette.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
                 onClick = onOpenHelp,
                 modifier = Modifier
                     .size(48.dp)
@@ -374,6 +483,81 @@ fun AiAssistantScreen(
                     tint = palette.secondary,
                     modifier = Modifier.size(20.dp)
                 )
+            }
+        }
+
+        // Discreet, dismissible contextual AI suggestions (Mode A / Mode B / Offline)
+        if (contextualSuggestions.isNotEmpty() && !isBusy) {
+            val topSuggestion = contextualSuggestions.first()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.primary.copy(alpha = 0.10f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onTriggerSuggestion(topSuggestion)
+                    }
+                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    .testTag("ai_contextual_suggestion_banner"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Lightbulb,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${topSuggestion.title} · ${topSuggestion.badge}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = palette.primary,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = topSuggestion.subtitle,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = palette.textSecondary,
+                            fontSize = 10.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+                if (contextualSuggestions.size > 1) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.primary.copy(alpha = 0.22f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("ai_suggestion_count_badge"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "+${contextualSuggestions.size - 1}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = palette.primary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp
+                            )
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { onDismissSuggestion(topSuggestion.id) },
+                    modifier = Modifier.testTag("ai_dismiss_suggestion_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Ignorer cette suggestion",
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
 
@@ -419,11 +603,24 @@ fun AiAssistantScreen(
                                 strokeWidth = 2.dp,
                                 color = palette.primary
                             )
-                            Text(
-                                text = progressText.ifEmpty { "Appel IA en cours…" },
-                                style = MaterialTheme.typography.labelSmall.copy(color = palette.primary),
-                                maxLines = 2
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = progressText.ifEmpty { "Appel IA en cours (${routingMode.label})…" },
+                                    style = MaterialTheme.typography.labelSmall.copy(color = palette.primary),
+                                    maxLines = 1
+                                )
+                                if (streamingPreviewText.isNotBlank()) {
+                                    Text(
+                                        text = streamingPreviewText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            color = palette.textSecondary,
+                                            fontSize = 10.sp
+                                        ),
+                                        maxLines = 2
+                                    )
+                                }
+                            }
                         }
                         OutlinedButton(
                             onClick = onCancelRequest,
@@ -854,6 +1051,17 @@ fun AiAssistantScreen(
             }
         }
     }
+
+    if (showSystemPromptDialog) {
+        SystemPromptEditorDialog(
+            currentGuidance = customSystemGuidance,
+            routingMode = routingMode,
+            onSelectRoutingMode = onSelectRoutingMode,
+            onApplyPreset = onApplySystemPromptPreset,
+            onSaveGuidance = onSaveSystemGuidance,
+            onDismiss = { showSystemPromptDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -902,9 +1110,25 @@ private fun ChatBubble(message: AiChatMessage) {
 fun CustomizeQuickActionsDialog(
     pinnedIds: Set<String>,
     onToggleId: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    pinnedOrder: List<String> = pinnedIds.toList(),
+    onMoveUp: (String) -> Unit = {},
+    onMoveDown: (String) -> Unit = {},
+    onResetDefault: (() -> Unit)? = null
 ) {
     val palette = LocalStudioPalette.current
+    val haptic = LocalHapticFeedback.current
+    val byId = remember { QuickActionsRegistry.allActions.associateBy { it.id } }
+    val orderedPinned = remember(pinnedIds, pinnedOrder) {
+        val primary = pinnedOrder.mapNotNull { id -> byId[id]?.takeIf { id in pinnedIds } }
+        val remainder = QuickActionsRegistry.allActions.filter { it.id in pinnedIds && it.id !in pinnedOrder }
+        primary + remainder
+    }
+    val unpinned = remember(pinnedIds) {
+        QuickActionsRegistry.allActions.filter { it.id !in pinnedIds }
+    }
+    val combinedList = remember(orderedPinned, unpinned) { orderedPinned + unpinned }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -916,85 +1140,148 @@ fun CustomizeQuickActionsDialog(
             contentAlignment = Alignment.Center
         ) {
             val maxDialogH = (maxHeight - 16.dp).coerceAtLeast(240.dp)
-            val listMaxH = (maxDialogH - 130.dp).coerceIn(120.dp, 320.dp)
+            val listMaxH = (maxDialogH - 140.dp).coerceIn(120.dp, 360.dp)
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = palette.console,
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
-                    .widthIn(max = 580.dp)
+                    .widthIn(max = 600.dp)
                     .heightIn(max = maxDialogH)
                     .border(1.dp, palette.primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Personnaliser la barre Quick Actions",
-                        style = MaterialTheme.typography.titleMedium.copy(color = palette.textPrimary)
+                        text = "Personnaliser & ordonner Quick Actions",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                    Text(
+                        text = "${orderedPinned.size} épinglée(s) — utilisez ↑ / ↓ pour changer l'ordre d'affichage.",
+                        style = MaterialTheme.typography.labelSmall.copy(color = palette.textSecondary)
                     )
                     LazyColumn(
                         modifier = Modifier.heightIn(max = listMaxH),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                    items(QuickActionsRegistry.allActions, key = { it.id }) { qa ->
-                        val checked = qa.id in pinnedIds
-                        val accent = if (qa.kind == QuickActionKind.AI) palette.primary else palette.secondary
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.surface)
-                                .clickable { onToggleId(qa.id) }
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                        items(combinedList, key = { it.id }) { qa ->
+                            val checked = qa.id in pinnedIds
+                            val pinnedIdx = orderedPinned.indexOfFirst { it.id == qa.id }
+                            val accent = if (qa.kind == QuickActionKind.AI) palette.primary else palette.secondary
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (checked) palette.surfaceElevated else palette.surface)
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleId(qa.id)
+                                    }
+                                    .padding(start = 12.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = if (qa.kind == QuickActionKind.AI) Icons.Filled.AutoAwesome else Icons.Filled.Bolt,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = qa.label,
-                                    style = MaterialTheme.typography.bodyMedium.copy(color = palette.textPrimary)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (qa.kind == QuickActionKind.AI) Icons.Filled.AutoAwesome else Icons.Filled.Bolt,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = qa.label,
+                                        style = MaterialTheme.typography.bodyMedium.copy(color = palette.textPrimary)
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (checked) {
+                                        IconButton(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onMoveUp(qa.id)
+                                            },
+                                            enabled = pinnedIdx > 0,
+                                            modifier = Modifier.testTag("qa_up_${qa.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.ArrowUpward,
+                                                contentDescription = "Monter ${qa.label}",
+                                                tint = if (pinnedIdx > 0) palette.primary else palette.textMuted.copy(alpha = 0.35f),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onMoveDown(qa.id)
+                                            },
+                                            enabled = pinnedIdx in 0 until orderedPinned.lastIndex,
+                                            modifier = Modifier.testTag("qa_down_${qa.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.ArrowDownward,
+                                                contentDescription = "Descendre ${qa.label}",
+                                                tint = if (pinnedIdx in 0 until orderedPinned.lastIndex) palette.primary else palette.textMuted.copy(alpha = 0.35f),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Switch(
+                                        checked = checked,
+                                        onCheckedChange = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onToggleId(qa.id)
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = palette.background,
+                                            checkedTrackColor = accent
+                                        )
+                                    )
+                                }
                             }
-                            Switch(
-                                checked = checked,
-                                onCheckedChange = { onToggleId(qa.id) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = palette.background,
-                                    checkedTrackColor = accent
-                                )
-                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (onResetDefault != null) Arrangement.SpaceBetween else Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onResetDefault != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onResetDefault()
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("qa_reset_default_button")
+                            ) {
+                                Text("Défaut", color = palette.secondary, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.primary,
+                                contentColor = palette.background
+                            ),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Text("Fermer", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.primary,
-                            contentColor = palette.background
-                        ),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("Fermer", fontWeight = FontWeight.Bold)
-                    }
-                }
             }
-        }
         }
     }
 }

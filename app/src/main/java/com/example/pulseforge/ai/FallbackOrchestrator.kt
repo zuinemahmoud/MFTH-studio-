@@ -1,6 +1,8 @@
 package com.example.pulseforge.ai
 
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.providers.AiRoutingMode
+import com.example.pulseforge.providers.ModelSelectionMode
 import com.example.pulseforge.providers.OpenAiCompatibleClient
 import com.example.pulseforge.providers.ProviderConfig
 import com.example.pulseforge.providers.ProviderHttpResult
@@ -21,6 +23,15 @@ interface AiTransportAdapter {
         systemPrompt: String,
         userPrompt: String
     ): ProviderHttpResult
+
+    suspend fun sendStreamingCompletion(
+        provider: ProviderConfig,
+        apiKey: String?,
+        modelId: String,
+        systemPrompt: String,
+        userPrompt: String,
+        onStreamDelta: ((String) -> Unit)?
+    ): ProviderHttpResult = sendCompletion(provider, apiKey, modelId, systemPrompt, userPrompt)
 }
 
 class OkHttpAiTransportAdapter(
@@ -42,6 +53,22 @@ class OkHttpAiTransportAdapter(
         systemPrompt = systemPrompt,
         userPrompt = userPrompt
     )
+
+    override suspend fun sendStreamingCompletion(
+        provider: ProviderConfig,
+        apiKey: String?,
+        modelId: String,
+        systemPrompt: String,
+        userPrompt: String,
+        onStreamDelta: ((String) -> Unit)?
+    ): ProviderHttpResult = client.sendChatCompletion(
+        provider = provider,
+        apiKey = apiKey,
+        modelId = modelId,
+        systemPrompt = systemPrompt,
+        userPrompt = userPrompt,
+        onStreamDelta = onStreamDelta
+    )
 }
 
 enum class FallbackBudget(val label: String, val maxDurationMs: Long) {
@@ -57,14 +84,22 @@ data class FallbackAttemptResult(
     val statusLog: List<String>
 )
 
+data class RawCompletionResult(
+    val sourceLabel: String,
+    val body: String,
+    val updatedProviders: List<ProviderConfig>,
+    val statusLog: List<String>
+)
+
 /**
- * Endless fallback loop over ordered enabled providers:
+ * Single unified AI gateway & fallback state machine across DAW, Mastering, and Interactive Wiki:
+ * - Respects Mode A (Cloud API) and Mode B (Local On-Phone LLM) routing & auto-switching
  * - 429: respects Retry-After cooldown and jumps to next provider
  * - 401/403: auto-disables provider and warns user
  * - 404: re-discovers models once for that provider
  * - 5xx / timeout / bad JSON: repairs JSON, retries ONCE with error message, then next provider
  * - Loops with exponential backoff until success, cancellation, or budget expiry
- * - Falls back to [LocalAlgorithmicGenerator] if no remote providers succeed
+ * - Falls back to [LocalAlgorithmicGenerator] if no remote/local providers succeed
  */
 class FallbackOrchestrator(
     private val transport: AiTransportAdapter,
@@ -79,21 +114,30 @@ class FallbackOrchestrator(
         providers: List<ProviderConfig>,
         apiKeyLookup: (String) -> String?,
         budget: FallbackBudget = FallbackBudget.STANDARD_60S,
+        routingMode: AiRoutingMode = AiRoutingMode.CLOUD_FIRST,
+        allowAutoSwitch: Boolean = true,
+        customSystemGuidance: String = "",
+        onStreamDelta: ((String) -> Unit)? = null,
         onProgress: (String) -> Unit = {}
     ): FallbackAttemptResult {
         val mutableProviders = providers.toMutableList()
         val logs = mutableListOf<String>()
         val startTime = clockMs()
         val fullUserPrompt = "Projet actuel (JSON compact) : $compactContextJson\nDemande : $userPrompt"
+        val effectiveSystemPrompt = if (customSystemGuidance.isBlank()) {
+            AiActionParser.SYSTEM_PROMPT
+        } else {
+            "${AiActionParser.SYSTEM_PROMPT}\nINSTRUCTIONS UTILISATEUR SUPPLÉMENTAIRES : ${customSystemGuidance.trim()}"
+        }
 
         fun log(msg: String) {
             logs.add(msg)
             onProgress(msg)
         }
 
-        val hasAnyEnabled = mutableProviders.any { it.enabled }
-        if (!hasAnyEnabled) {
-            log("Aucun fournisseur actif → secours algorithmique local.")
+        val initialOrdered = routingMode.orderProviders(mutableProviders, allowAutoSwitch)
+        if (initialOrdered.isEmpty()) {
+            log("Aucun fournisseur actif pour ${routingMode.label} → secours algorithmique local.")
             return FallbackAttemptResult(
                 proposal = LocalAlgorithmicGenerator.generateFromPrompt(userPrompt, project),
                 updatedProviders = mutableProviders,
@@ -116,8 +160,8 @@ class FallbackOrchestrator(
                 )
             }
 
-            val enabledIndices = mutableProviders.indices.filter { mutableProviders[it].enabled }
-            if (enabledIndices.isEmpty()) {
+            val orderedCandidates = routingMode.orderProviders(mutableProviders, allowAutoSwitch)
+            if (orderedCandidates.isEmpty()) {
                 log("Tous les fournisseurs ont été désactivés → secours algorithmique local.")
                 return FallbackAttemptResult(
                     proposal = LocalAlgorithmicGenerator.generateFromPrompt(userPrompt, project),
@@ -130,7 +174,9 @@ class FallbackOrchestrator(
             var anyAttemptedThisPass = false
             var minRemainingCooldown = Long.MAX_VALUE
 
-            for (idx in enabledIndices) {
+            for (candidate in orderedCandidates) {
+                val idx = mutableProviders.indexOfFirst { it.id == candidate.id }
+                if (idx < 0) continue
                 coroutineContext.ensureActive()
                 if (clockMs() - startTime >= budget.maxDurationMs) break
 
@@ -145,9 +191,8 @@ class FallbackOrchestrator(
                 anyAttemptedThisPass = true
                 val apiKey = apiKeyLookup(prov.id)
 
-                // Ensure we have a model ID via auto-discovery (cached 24h)
                 var activeModel = prov.modelId.trim()
-                if (activeModel.isEmpty() || !prov.isModelCacheFresh(now) && prov.modelMode.name == "AUTO") {
+                if (activeModel.isEmpty() || (!prov.isModelCacheFresh(now) && prov.modelMode == ModelSelectionMode.AUTO)) {
                     log("Découverte des modèles : ${prov.name}…")
                     val disc = transport.discoverModels(prov, apiKey)
                     disc.onSuccess { discovered ->
@@ -170,13 +215,15 @@ class FallbackOrchestrator(
                     continue
                 }
 
-                log("Appel ${prov.name} ($activeModel)…")
-                val result = transport.sendCompletion(
+                val modeTag = if (prov.looksLocal()) "Mode B Local" else "Mode A API"
+                log("[$modeTag] Appel ${prov.name} ($activeModel)…")
+                val result = transport.sendStreamingCompletion(
                     provider = prov,
                     apiKey = apiKey,
                     modelId = activeModel,
-                    systemPrompt = AiActionParser.SYSTEM_PROMPT,
-                    userPrompt = fullUserPrompt
+                    systemPrompt = effectiveSystemPrompt,
+                    userPrompt = fullUserPrompt,
+                    onStreamDelta = onStreamDelta
                 )
 
                 when (result.statusCode) {
@@ -195,7 +242,6 @@ class FallbackOrchestrator(
                             )
                         }
 
-                        // Invalid JSON: retry ONCE with exact validation error message
                         val parseError = parsed.exceptionOrNull()?.message ?: "JSON invalide"
                         log("${prov.name} : JSON invalide, nouvelle tentative corrigée…")
                         val retryPrompt = "$fullUserPrompt\n\nERREUR PRÉCÉDENTE : $parseError\nRenvoie uniquement un objet JSON valide {\"resume\":\"...\",\"actions\":[...]}."
@@ -203,7 +249,7 @@ class FallbackOrchestrator(
                             provider = prov,
                             apiKey = apiKey,
                             modelId = activeModel,
-                            systemPrompt = AiActionParser.SYSTEM_PROMPT,
+                            systemPrompt = effectiveSystemPrompt,
                             userPrompt = retryPrompt
                         )
                         if (retryResp.statusCode in 200..299) {
@@ -259,7 +305,7 @@ class FallbackOrchestrator(
                                     provider = prov,
                                     apiKey = apiKey,
                                     modelId = newModel,
-                                    systemPrompt = AiActionParser.SYSTEM_PROMPT,
+                                    systemPrompt = effectiveSystemPrompt,
                                     userPrompt = fullUserPrompt
                                 )
                                 if (retry404.statusCode in 200..299) {
@@ -312,4 +358,127 @@ class FallbackOrchestrator(
             backoffMs = (backoffMs * 2L).coerceAtMost(8_000L)
         }
     }
+
+    /**
+     * Unified single-pass completion for Mastering JSON analysis and Interactive Wiki Q&A,
+     * eliminating duplicate fallback/429/401/404 code across ViewModels.
+     */
+    suspend fun executeRawCompletionWithFallback(
+        systemPrompt: String,
+        userPrompt: String,
+        providers: List<ProviderConfig>,
+        apiKeyLookup: (String) -> String?,
+        budget: FallbackBudget = FallbackBudget.STANDARD_60S,
+        routingMode: AiRoutingMode = AiRoutingMode.CLOUD_FIRST,
+        allowAutoSwitch: Boolean = true,
+        onStreamDelta: ((String) -> Unit)? = null,
+        onProgress: (String) -> Unit = {}
+    ): Result<RawCompletionResult> {
+        val mutableProviders = providers.toMutableList()
+        val logs = mutableListOf<String>()
+        val candidates = routingMode.orderProviders(mutableProviders, allowAutoSwitch)
+        if (candidates.isEmpty()) {
+            return Result.failure(IllegalStateException("Aucun fournisseur IA actif."))
+        }
+
+        val start = clockMs()
+        for (candidate in candidates) {
+            coroutineContext.ensureActive()
+            if (clockMs() - start >= budget.maxDurationMs) break
+            val idx = mutableProviders.indexOfFirst { it.id == candidate.id }
+            if (idx < 0) continue
+
+            var prov = mutableProviders[idx]
+            val now = clockMs()
+            if (prov.cooldownUntilMs > now) continue
+
+            val apiKey = apiKeyLookup(prov.id)
+            var model = prov.modelId.trim()
+            if (model.isEmpty()) {
+                val msg = "Découverte modèles : ${prov.name}…"
+                logs.add(msg)
+                onProgress(msg)
+                val disc = transport.discoverModels(prov, apiKey)
+                disc.onSuccess { list ->
+                    model = list.firstOrNull().orEmpty()
+                    prov = prov.copy(modelId = model, cachedModels = list, modelsCachedAtMs = now, lastError = null)
+                    mutableProviders[idx] = prov
+                }.onFailure { err ->
+                    mutableProviders[idx] = prov.copy(lastError = err.message)
+                }
+            }
+            if (model.isEmpty()) continue
+
+            val callMsg = "Appel ${prov.name} ($model)…"
+            logs.add(callMsg)
+            onProgress(callMsg)
+            val resp = transport.sendStreamingCompletion(
+                provider = prov,
+                apiKey = apiKey,
+                modelId = model,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                onStreamDelta = onStreamDelta
+            )
+            when (resp.statusCode) {
+                in 200..299 -> {
+                    if (resp.body.isBlank()) {
+                        mutableProviders[idx] = prov.copy(
+                            lastLatencyMs = resp.latencyMs,
+                            lastError = resp.errorMessage ?: "Réponse vide du serveur"
+                        )
+                        logs.add("${prov.name} : réponse vide → suivant.")
+                    } else {
+                        mutableProviders[idx] = prov.copy(lastLatencyMs = resp.latencyMs, lastError = null)
+                        return Result.success(
+                            RawCompletionResult(
+                                sourceLabel = "${prov.name} · $model",
+                                body = resp.body,
+                                updatedProviders = mutableProviders,
+                                statusLog = logs
+                            )
+                        )
+                    }
+                }
+                429 -> {
+                    val waitSec = (resp.retryAfterSeconds ?: 10L).coerceIn(1L, 120L)
+                    mutableProviders[idx] = prov.copy(
+                        cooldownUntilMs = clockMs() + waitSec * 1000L,
+                        lastError = "429 (pause ${waitSec}s)"
+                    )
+                }
+                401, 403 -> {
+                    mutableProviders[idx] = prov.copy(enabled = false, lastError = "HTTP ${resp.statusCode} · désactivé")
+                }
+                404 -> {
+                    val disc = transport.discoverModels(prov, apiKey)
+                    disc.onSuccess { list ->
+                        val nextModel = list.firstOrNull { it != model } ?: list.firstOrNull().orEmpty()
+                        prov = prov.copy(modelId = nextModel, cachedModels = list, modelsCachedAtMs = clockMs())
+                        mutableProviders[idx] = prov
+                        if (nextModel.isNotEmpty()) {
+                            val retry = transport.sendCompletion(prov, apiKey, nextModel, systemPrompt, userPrompt)
+                            if (retry.statusCode in 200..299) {
+                                mutableProviders[idx] = prov.copy(lastLatencyMs = retry.latencyMs, lastError = null)
+                                return Result.success(
+                                    RawCompletionResult(
+                                        sourceLabel = "${prov.name} · $nextModel",
+                                        body = retry.body,
+                                        updatedProviders = mutableProviders,
+                                        statusLog = logs
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    mutableProviders[idx] = prov.copy(lastError = resp.errorMessage ?: "HTTP ${resp.statusCode}")
+                }
+            }
+        }
+
+        return Result.failure(IllegalStateException("Aucun fournisseur IA n'a répondu avec succès."))
+    }
 }
+

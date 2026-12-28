@@ -34,7 +34,10 @@ import com.example.pulseforge.commands.ToggleStepCommand
 import com.example.pulseforge.commands.UpdateMasterFxCommand
 import com.example.pulseforge.commands.UpdateMixerChannelCommand
 import com.example.pulseforge.commands.UpsertAutomationLaneCommand
+import com.example.pulseforge.files.CustomStudioPreset
+import com.example.pulseforge.files.PresetCategory
 import com.example.pulseforge.files.ProjectRepository
+import com.example.pulseforge.files.UserPresetRepository
 import com.example.pulseforge.model.AutomationLane
 import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.MasterFxData
@@ -125,6 +128,13 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     val stressTest: StateFlow<StressTestState> = _stressTest.asStateFlow()
 
     private val audioPrefs = application.getSharedPreferences("pulseforge_audio", android.content.Context.MODE_PRIVATE)
+    private val _lowPowerMode = MutableStateFlow(audioPrefs.getBoolean("low_power_mode", false))
+    val lowPowerMode: StateFlow<Boolean> = _lowPowerMode.asStateFlow()
+
+    private val presetRepository = UserPresetRepository(application)
+    private val _userPresets = MutableStateFlow(presetRepository.loadOrSeed())
+    val userPresets: StateFlow<List<CustomStudioPreset>> = _userPresets.asStateFlow()
+
     private var saveJob: Job? = null
     private var stressJob: Job? = null
     private var tapTimestamps = ArrayDeque<Long>()
@@ -138,11 +148,18 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
             var idleTickCounter = 0
             while (isActive) {
                 val active = engine.isPlaying || engine.testToneActive || engine.activeVoices > 0 || engine.peakLeft > 0.002f || engine.peakRight > 0.002f
+                val lowPower = _lowPowerMode.value
                 if (active || idleTickCounter == 0) {
                     _telemetry.value = engine.readTelemetry()
                 }
                 idleTickCounter = if (active) 0 else (idleTickCounter + 1) % 6
-                delay(if (active) 33L else 180L) // Fast 30Hz when active, low-power ~5Hz idle
+                val nextDelay = when {
+                    lowPower && active -> 75L
+                    lowPower -> 400L
+                    active -> 33L
+                    else -> 180L
+                }
+                delay(nextDelay)
             }
         }
     }
@@ -216,6 +233,23 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         audioPrefs.edit().putBoolean("stable_buffer_mode", stable).apply()
         engine.setStableBufferMode(stable)
         _telemetry.value = engine.readTelemetry()
+    }
+
+    fun isStableBufferModeEnabled(): Boolean = audioPrefs.getBoolean("stable_buffer_mode", true)
+
+    fun setLowPowerMode(enabled: Boolean) {
+        audioPrefs.edit().putBoolean("low_power_mode", enabled).apply()
+        _lowPowerMode.value = enabled
+    }
+
+    fun onAppBackgrounded() {
+        saveJob?.cancel()
+        val current = project.value
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.save(current).onSuccess {
+                _lastSavedEpochMs.value = System.currentTimeMillis()
+            }
+        }
     }
 
     fun resetUnderruns() {
@@ -498,4 +532,48 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     fun disconnectMidiDevice() = midiManager.disconnect()
 
     fun encodeProjectJson(): String = repository.encodeToJson(project.value)
+
+    // --- Phase 5: Customizable Studio Preset Library ---
+
+    fun applyCustomPreset(preset: CustomStudioPreset) {
+        execute(preset.buildApplyCommand(project.value), recordUndo = true)
+    }
+
+    fun saveCurrentAsPreset(name: String, category: PresetCategory, description: String) {
+        _userPresets.value = presetRepository.captureFromProject(
+            existing = _userPresets.value,
+            project = project.value,
+            name = name,
+            category = category,
+            description = description
+        )
+    }
+
+    fun updateCustomPreset(preset: CustomStudioPreset) {
+        _userPresets.value = presetRepository.upsert(_userPresets.value, preset)
+    }
+
+    fun duplicateCustomPreset(id: String) {
+        _userPresets.value = presetRepository.duplicate(_userPresets.value, id)
+    }
+
+    fun deleteCustomPreset(id: String) {
+        _userPresets.value = presetRepository.delete(_userPresets.value, id)
+    }
+
+    fun togglePresetFavorite(id: String) {
+        _userPresets.value = presetRepository.toggleFavorite(_userPresets.value, id)
+    }
+
+    fun exportPresetsBackupJson(): String = presetRepository.exportBackupJson(_userPresets.value)
+
+    fun exportSinglePresetJson(preset: CustomStudioPreset): String = presetRepository.exportSinglePresetJson(preset)
+
+    fun importPresetsBackupJson(raw: String): Result<Int> {
+        val prevCount = _userPresets.value.size
+        return presetRepository.importBackupJson(_userPresets.value, raw).map { merged ->
+            _userPresets.value = merged
+            (merged.size - prevCount).coerceAtLeast(0)
+        }
+    }
 }

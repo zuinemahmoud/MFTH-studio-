@@ -5,6 +5,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -32,7 +33,8 @@ enum class StudioThemePreset(
     ROYAL_GOLD("royal_gold", "Or Impérial", "Noir velours, or champagne & émeraude"),
     DEEP_VIOLET("deep_violet", "Nuit Violette", "Indigo profond, lavande & cyan glacial"),
     EMERALD_NOIR("emerald_noir", "Émeraude Noir", "Velours sombre, émeraude studio & cuivre"),
-    SUNSET_BRONZE("sunset_bronze", "Bronze Crépuscule", "Anthracite chaud, corail couchant & sable");
+    SUNSET_BRONZE("sunset_bronze", "Bronze Crépuscule", "Anthracite chaud, corail couchant & sable"),
+    DAYLIGHT_STUDIO("daylight", "Clair Studio", "Fond clair haute lisibilité pour plein jour");
 
     companion object {
         fun fromId(id: String?): StudioThemePreset =
@@ -59,7 +61,8 @@ data class StudioPalette(
     val textSecondary: Color,
     val textMuted: Color,
     val stepEven: Color,
-    val stepOdd: Color
+    val stepOdd: Color,
+    val isLight: Boolean = false
 )
 
 private val CyberPalette = StudioPalette(
@@ -272,6 +275,28 @@ private val SunsetBronzePalette = StudioPalette(
     stepOdd = Color(0xFF1E1310)
 )
 
+private val DaylightPalette = StudioPalette(
+    preset = StudioThemePreset.DAYLIGHT_STUDIO,
+    background = Color(0xFFF3F6FA),
+    console = Color(0xFFFFFFFF),
+    surface = Color(0xFFE7EDF5),
+    surfaceElevated = Color(0xFFDCE5F0),
+    border = Color(0xFFB4C3D6),
+    borderSubtle = Color(0xFFD1DCE9),
+    primary = Color(0xFF006D9E),
+    primaryDim = Color(0xFFCDE9F6),
+    secondary = Color(0xFFA04E00),
+    secondaryDim = Color(0xFFFFE4C4),
+    positive = Color(0xFF0B6E43),
+    danger = Color(0xFFB81D3A),
+    textPrimary = Color(0xFF101824),
+    textSecondary = Color(0xFF334459),
+    textMuted = Color(0xFF4F627A),
+    stepEven = Color(0xFFD9E3EF),
+    stepOdd = Color(0xFFE7EEF6),
+    isLight = true
+)
+
 fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
     StudioThemePreset.CYBER_AMBER -> CyberPalette
     StudioThemePreset.SYNTHWAVE -> SynthwavePalette
@@ -283,6 +308,7 @@ fun paletteForTheme(preset: StudioThemePreset): StudioPalette = when (preset) {
     StudioThemePreset.DEEP_VIOLET -> DeepVioletPalette
     StudioThemePreset.EMERALD_NOIR -> EmeraldNoirPalette
     StudioThemePreset.SUNSET_BRONZE -> SunsetBronzePalette
+    StudioThemePreset.DAYLIGHT_STUDIO -> DaylightPalette
 }
 
 internal val ActiveStudioPalette = mutableStateOf(CyberPalette)
@@ -293,31 +319,59 @@ fun setActiveStudioPalette(preset: StudioThemePreset) {
 
 val LocalStudioPalette = staticCompositionLocalOf { CyberPalette }
 
-private fun StudioPalette.toColorScheme(): ColorScheme = darkColorScheme(
-    primary = primary,
-    onPrimary = background,
-    primaryContainer = primaryDim,
-    onPrimaryContainer = primary,
-    secondary = secondary,
-    onSecondary = background,
-    secondaryContainer = secondaryDim,
-    onSecondaryContainer = secondary,
-    tertiary = positive,
-    onTertiary = background,
-    background = background,
-    onBackground = textPrimary,
-    surface = console,
-    onSurface = textPrimary,
-    surfaceVariant = surface,
-    onSurfaceVariant = textSecondary,
-    surfaceContainerLow = console,
-    surfaceContainer = surface,
-    surfaceContainerHigh = surfaceElevated,
-    outline = border,
-    outlineVariant = borderSubtle,
-    error = danger,
-    onError = background
-)
+private fun StudioPalette.toColorScheme(): ColorScheme = if (isLight) {
+    lightColorScheme(
+        primary = primary,
+        onPrimary = Color.White,
+        primaryContainer = primaryDim,
+        onPrimaryContainer = primary,
+        secondary = secondary,
+        onSecondary = Color.White,
+        secondaryContainer = secondaryDim,
+        onSecondaryContainer = secondary,
+        tertiary = positive,
+        onTertiary = Color.White,
+        background = background,
+        onBackground = textPrimary,
+        surface = console,
+        onSurface = textPrimary,
+        surfaceVariant = surface,
+        onSurfaceVariant = textSecondary,
+        surfaceContainerLow = console,
+        surfaceContainer = surface,
+        surfaceContainerHigh = surfaceElevated,
+        outline = border,
+        outlineVariant = borderSubtle,
+        error = danger,
+        onError = Color.White
+    )
+} else {
+    darkColorScheme(
+        primary = primary,
+        onPrimary = background,
+        primaryContainer = primaryDim,
+        onPrimaryContainer = primary,
+        secondary = secondary,
+        onSecondary = background,
+        secondaryContainer = secondaryDim,
+        onSecondaryContainer = secondary,
+        tertiary = positive,
+        onTertiary = background,
+        background = background,
+        onBackground = textPrimary,
+        surface = console,
+        onSurface = textPrimary,
+        surfaceVariant = surface,
+        onSurfaceVariant = textSecondary,
+        surfaceContainerLow = console,
+        surfaceContainer = surface,
+        surfaceContainerHigh = surfaceElevated,
+        outline = border,
+        outlineVariant = borderSubtle,
+        error = danger,
+        onError = background
+    )
+}
 
 private val PulseForgeShapes = Shapes(
     small = RoundedCornerShape(6.dp),

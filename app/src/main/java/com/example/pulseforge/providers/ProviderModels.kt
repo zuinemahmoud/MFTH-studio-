@@ -43,7 +43,10 @@ data class ProviderConfig(
     val lastError: String? = null,
     val cooldownUntilMs: Long = 0L,
     val cachedModels: List<String> = emptyList(),
-    val modelsCachedAtMs: Long = 0L
+    val modelsCachedAtMs: Long = 0L,
+    val temperature: Float = 0.35f,
+    val maxTokens: Int = 1400,
+    val isLocalServer: Boolean = false
 ) {
     fun resolvedBaseUrl(): String {
         val trimmed = baseUrl.trim().trimEnd('/')
@@ -58,6 +61,83 @@ data class ProviderConfig(
         val twentyFourHoursMs = 24L * 60L * 60L * 1000L
         return cachedModels.isNotEmpty() && (nowMs - modelsCachedAtMs) < twentyFourHoursMs
     }
+
+    fun looksLocal(): Boolean {
+        if (isLocalServer) return true
+        val uri = runCatching { URI(resolvedBaseUrl()) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        return ProviderUrlValidator.isLocalHostOrLan(host)
+    }
+}
+
+@Serializable
+enum class AiRoutingMode(val id: String, val label: String, val shortDesc: String) {
+    CLOUD_FIRST("cloud_first", "API → Local", "Priorité API distante, bascule locale si indisponible"),
+    LOCAL_FIRST("local_first", "Local → API", "Priorité modèle local sur téléphone, bascule API auto"),
+    LOCAL_ONLY("local_only", "Local seul", "Modèle local téléphone + secours algorithmique"),
+    CLOUD_ONLY("cloud_only", "API seule", "API distante uniquement + secours algorithmique");
+
+    fun orderProviders(
+        providers: List<ProviderConfig>,
+        allowAutoSwitch: Boolean = true
+    ): List<ProviderConfig> {
+        val locals = providers.filter { it.enabled && it.looksLocal() }
+        val clouds = providers.filter { it.enabled && !it.looksLocal() }
+        return when (this) {
+            CLOUD_FIRST -> if (allowAutoSwitch) clouds + locals else clouds
+            LOCAL_FIRST -> if (allowAutoSwitch) locals + clouds else locals
+            LOCAL_ONLY -> locals
+            CLOUD_ONLY -> clouds
+        }
+    }
+
+    companion object {
+        fun fromId(id: String?): AiRoutingMode =
+            entries.firstOrNull { it.id == id } ?: CLOUD_FIRST
+    }
+}
+
+enum class LocalServerStatus(val label: String) {
+    IDLE("Non testé"),
+    LOADING("Chargement…"),
+    RUNNING("En marche"),
+    STOPPED("Arrêté")
+}
+
+data class LocalServerProbeResult(
+    val host: String = "127.0.0.1",
+    val port: Int,
+    val baseUrl: String,
+    val status: LocalServerStatus,
+    val models: List<String> = emptyList(),
+    val latencyMs: Long = 0L,
+    val errorMessage: String? = null
+)
+
+data class AiSystemPromptPreset(
+    val id: String,
+    val label: String,
+    val extraGuidance: String
+)
+
+object AiSystemPromptPresets {
+    val builtIn: List<AiSystemPromptPreset> = listOf(
+        AiSystemPromptPreset(
+            id = "composer",
+            label = "Compositeur PulseForge",
+            extraGuidance = "Privilégie des grooves dansants, des lignes de basse claires et des contrastes dynamiques."
+        ),
+        AiSystemPromptPreset(
+            id = "mix_engineer",
+            label = "Ingénieur Mix/Master",
+            extraGuidance = "Soigne la réserve de dynamique (headroom), nettoie le bas du spectre et équilibre les volumes avant tout."
+        ),
+        AiSystemPromptPreset(
+            id = "pedagogue",
+            label = "Assistant Pédagogique",
+            extraGuidance = "Explique brièvement dans 'resume' le choix rythmique ou harmonique en français simple."
+        )
+    )
 }
 
 /**

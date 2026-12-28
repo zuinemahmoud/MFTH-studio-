@@ -11,11 +11,15 @@ import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.model.SampleBuffer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class ExportFormat(
@@ -33,9 +37,15 @@ enum class ExportFormat(
     PFORGE("Projet (.pforge)", "pforge", "application/json", "Projet complet JSON versionné")
 }
 
+data class ExportMetadata(
+    val artist: String = "",
+    val includeMetadata: Boolean = true
+)
+
 /**
- * Pure Kotlin + Android SDK exporter supporting WAV 16/24-bit, FLAC, M4A (AAC),
- * Stems, MIDI, MusicXML, and .pforge JSON. (No MP3 export.)
+ * Pure Kotlin + Android SDK exporter supporting WAV 16/24-bit (with RIFF INFO metadata),
+ * FLAC, M4A (AAC), Stems, MIDI (SMF Title + Tempo), MusicXML, JSON manifest, and .pforge JSON.
+ * (No MP3 export.)
  */
 object ProjectExporter {
 
@@ -43,6 +53,78 @@ object ProjectExporter {
         prettyPrint = true
         encodeDefaults = true
         ignoreUnknownKeys = true
+    }
+
+    /**
+     * Converts any project name (including accented French characters) into a safe cross-platform filename.
+     */
+    fun sanitizeFileName(name: String, fallback: String = "pulseforge"): String {
+        val normalized = Normalizer.normalize(name.trim(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9_-]+"), "_")
+            .trim('_')
+            .take(32)
+        return normalized.ifBlank { fallback }
+    }
+
+    fun estimateDurationSeconds(project: PulseForgeProject, bars: Int = 2): Double {
+        val steps = (bars.coerceIn(1, 8) * 16)
+        val secPerStep = 60.0 / project.bpm.coerceIn(40f, 240f).toDouble() / 4.0
+        val tail = if (project.masterFx.reverbEnabled || project.masterFx.delayEnabled) 0.45 else 0.05
+        return (steps * secPerStep + tail).coerceIn(0.5, 45.0)
+    }
+
+    fun estimateBytes(project: PulseForgeProject, format: ExportFormat, bars: Int = 2, sampleRate: Int = 48000): Long {
+        val frames = (estimateDurationSeconds(project, bars) * sampleRate).toLong()
+        return when (format) {
+            ExportFormat.WAV_16 -> 44L + frames * 4L
+            ExportFormat.WAV_24 -> 44L + frames * 6L
+            ExportFormat.FLAC -> 128L + frames * 4L
+            ExportFormat.M4A_AAC -> (estimateDurationSeconds(project, bars) * 24_000.0).toLong().coerceAtLeast(1024L)
+            ExportFormat.MIDI -> 256L + (project.channels.size * bars.coerceIn(1, 8) * 64L)
+            ExportFormat.MUSICXML -> 1200L + (project.activePattern.channelNotes.values.sumOf { it.size } * 180L)
+            ExportFormat.PFORGE -> json.encodeToString(project).toByteArray(Charsets.UTF_8).size.toLong()
+        }
+    }
+
+    private fun buildWavMetadata(project: PulseForgeProject, metadata: ExportMetadata, stemName: String? = null): WavMetadata? {
+        if (!metadata.includeMetadata) return null
+        val title = if (stemName.isNullOrBlank()) project.name else "${project.name} - $stemName"
+        val bpmText = "${project.bpm.roundToInt()} BPM · ${project.timeSignature.numerator}/${project.timeSignature.denominator}"
+        val swingText = if (project.swing > 0.01f) " · Swing ${(project.swing * 100f).roundToInt()}%" else ""
+        return WavMetadata(
+            title = title,
+            artist = metadata.artist,
+            software = "PulseForge MFTH Studio",
+            comment = "$bpmText$swingText"
+        )
+    }
+
+    fun buildExportMetadataManifest(
+        project: PulseForgeProject,
+        format: ExportFormat,
+        bars: Int = 2,
+        metadata: ExportMetadata = ExportMetadata(),
+        appVersion: String = "1.0"
+    ): String {
+        val obj = buildJsonObject {
+            put("app", "PulseForge (MFTH Studio)")
+            put("appVersion", appVersion)
+            put("projectName", project.name)
+            put("artist", metadata.artist.trim())
+            put("format", format.name)
+            put("extension", format.extension)
+            put("bars", bars.coerceIn(1, 8))
+            put("bpm", project.bpm.roundToInt())
+            put("timeSignature", "${project.timeSignature.numerator}/${project.timeSignature.denominator}")
+            put("swingPercent", (project.swing * 100f).roundToInt())
+            put("durationSeconds", (estimateDurationSeconds(project, bars) * 100.0).roundToInt() / 100.0)
+            put("channelsCount", project.channels.size)
+            put("sampleRateHz", 48000)
+            put("exportedAtEpochMs", System.currentTimeMillis())
+        }
+        return json.encodeToString(obj)
     }
 
     fun renderProjectBuffer(project: PulseForgeProject, bars: Int = 2, sampleRate: Int = 48000): SampleBuffer {
@@ -58,15 +140,17 @@ object ProjectExporter {
         context: Context,
         project: PulseForgeProject,
         format: ExportFormat,
-        bars: Int = 2
+        bars: Int = 2,
+        metadata: ExportMetadata = ExportMetadata()
     ): Result<ByteArray> = runCatching {
+        val wavMeta = buildWavMetadata(project, metadata)
         when (format) {
-            ExportFormat.WAV_16 -> WavCodec.encodePcm16(renderProjectBuffer(project, bars))
-            ExportFormat.WAV_24 -> WavCodec.encodePcm24(renderProjectBuffer(project, bars))
+            ExportFormat.WAV_16 -> WavCodec.encodePcm16(renderProjectBuffer(project, bars), wavMeta)
+            ExportFormat.WAV_24 -> WavCodec.encodePcm24(renderProjectBuffer(project, bars), wavMeta)
             ExportFormat.FLAC -> encodeFlacVerbatim(renderProjectBuffer(project, bars))
             ExportFormat.M4A_AAC -> encodeM4aAac(context, renderProjectBuffer(project, bars))
-            ExportFormat.MIDI -> encodeMidiSmf(project, bars)
-            ExportFormat.MUSICXML -> encodeMusicXml(project).toByteArray(Charsets.UTF_8)
+            ExportFormat.MIDI -> encodeMidiSmf(project, bars, includeMetadata = metadata.includeMetadata)
+            ExportFormat.MUSICXML -> encodeMusicXml(project, metadata).toByteArray(Charsets.UTF_8)
             ExportFormat.PFORGE -> json.encodeToString(project).toByteArray(Charsets.UTF_8)
         }
     }
@@ -74,17 +158,22 @@ object ProjectExporter {
     /**
      * Exports every channel individually as a separate 16-bit WAV stem inside filesDir/exports/.
      */
-    fun exportStems(context: Context, project: PulseForgeProject, bars: Int = 2): Result<List<File>> = runCatching {
+    fun exportStems(
+        context: Context,
+        project: PulseForgeProject,
+        bars: Int = 2,
+        metadata: ExportMetadata = ExportMetadata()
+    ): Result<List<File>> = runCatching {
         val dir = File(context.filesDir, "exports").apply { mkdirs() }
-        val safeName = project.name.lowercase().replace(Regex("[^a-z0-9_-]"), "_").take(24).ifBlank { "projet" }
+        val safeName = sanitizeFileName(project.name, fallback = "projet")
         val files = mutableListOf<File>()
         for (ch in project.channels) {
             val soloProj = project.copy(
                 channels = project.channels.map { it.copy(muted = it.id != ch.id, solo = it.id == ch.id) }
             )
             val buf = renderProjectBuffer(soloProj, bars)
-            val stemFile = File(dir, "${safeName}_stem_${ch.id}.wav")
-            WavCodec.writeWavAtomic(stemFile, buf)
+            val stemFile = File(dir, "${safeName}_stem_${sanitizeFileName(ch.id, "ch")}.wav")
+            WavCodec.writeWavAtomic(stemFile, buf, buildWavMetadata(project, metadata, stemName = ch.name))
             files += stemFile
         }
         files
@@ -118,6 +207,7 @@ object ProjectExporter {
         val stereo = buffer.ensureStereo()
         val sr = stereo.sampleRate
         val totalFrames = stereo.frameCount
+        require(totalFrames > 0) { "Buffer audio vide pour l'export FLAC." }
         val pcm = stereo.interleavedPcm
         val blockSize = 4096
 
@@ -336,7 +426,7 @@ object ProjectExporter {
 
     // --- Pure Kotlin Standard MIDI File (SMF Format 1, 96 PPQ) ---
 
-    fun encodeMidiSmf(project: PulseForgeProject, bars: Int = 2): ByteArray {
+    fun encodeMidiSmf(project: PulseForgeProject, bars: Int = 2, includeMetadata: Boolean = true): ByteArray {
         val ppq = PulseForgeProject.TICKS_PER_QUARTER
         val pattern = project.activePattern
         val loopTicks = (pattern.stepCount * PulseForgeProject.TICKS_PER_STEP)
@@ -345,8 +435,18 @@ object ProjectExporter {
 
         val tracks = mutableListOf<ByteArray>()
 
-        // Track 0: Tempo & Time Signature meta events
+        // Track 0: Track Name (optional), Tempo & Time Signature meta events
         val meta = ByteArrayOutputStream()
+        if (includeMetadata && project.name.isNotBlank()) {
+            val titleBytes = project.name.trim().toByteArray(Charsets.UTF_8).copyOf(
+                minOf(120, project.name.trim().toByteArray(Charsets.UTF_8).size)
+            )
+            writeVlq(meta, 0)
+            meta.write(0xFF)
+            meta.write(0x03)
+            writeVlq(meta, titleBytes.size)
+            meta.write(titleBytes)
+        }
         writeVlq(meta, 0)
         val usPerQuarter = (60_000_000.0 / project.bpm.coerceIn(40f, 240f)).roundToInt()
         meta.write(byteArrayOf(0xFF.toByte(), 0x51, 0x03, ((usPerQuarter shr 16) and 0xFF).toByte(), ((usPerQuarter shr 8) and 0xFF).toByte(), (usPerQuarter and 0xFF).toByte()))
@@ -448,16 +548,25 @@ object ProjectExporter {
 
     // --- Pure Kotlin MusicXML 3.1 Score Exporter ---
 
-    fun encodeMusicXml(project: PulseForgeProject): String {
+    fun encodeMusicXml(project: PulseForgeProject, metadata: ExportMetadata = ExportMetadata()): String {
         val notes = project.activePattern.channelNotes.values.flatten().sortedBy { it.startTick }
         val stepNames = arrayOf("C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B")
         val alterVals = intArrayOf(0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0)
+        val bpmInt = project.bpm.coerceIn(40f, 240f).roundToInt()
 
         val sb = StringBuilder()
         sb.appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
         sb.appendLine("""<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">""")
         sb.appendLine("""<score-partwise version="3.1">""")
         sb.appendLine("""  <work><work-title>${escapeXml(project.name)}</work-title></work>""")
+        if (metadata.includeMetadata) {
+            sb.appendLine("""  <identification>""")
+            if (metadata.artist.isNotBlank()) {
+                sb.appendLine("""    <creator type="composer">${escapeXml(metadata.artist.trim())}</creator>""")
+            }
+            sb.appendLine("""    <encoding><software>PulseForge MFTH Studio</software></encoding>""")
+            sb.appendLine("""  </identification>""")
+        }
         sb.appendLine("""  <part-list><score-part id="P1"><part-name>PulseForge</part-name></score-part></part-list>""")
         sb.appendLine("""  <part id="P1">""")
         sb.appendLine("""    <measure number="1">""")
@@ -467,11 +576,14 @@ object ProjectExporter {
         sb.appendLine("""        <time><beats>${project.timeSignature.numerator}</beats><beat-type>${project.timeSignature.denominator}</beat-type></time>""")
         sb.appendLine("""        <clef><sign>G</sign><line>2</line></clef>""")
         sb.appendLine("""      </attributes>""")
+        if (metadata.includeMetadata) {
+            sb.appendLine("""      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>$bpmInt</per-minute></metronome></direction-type><sound tempo="$bpmInt"/></direction>""")
+        }
 
         if (notes.isEmpty()) {
             sb.appendLine("""      <note><rest/><duration>384</duration><type>whole</type></note>""")
         } else {
-            for (n in notes.take(32)) {
+            for (n in notes.take(256)) {
                 val pc = ((n.midiNote % 12) + 12) % 12
                 val octave = (n.midiNote / 12) - 1
                 val dur = n.durationTicks.coerceIn(24L, 384L)
@@ -495,5 +607,9 @@ object ProjectExporter {
     }
 
     private fun escapeXml(s: String): String =
-        s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
 }

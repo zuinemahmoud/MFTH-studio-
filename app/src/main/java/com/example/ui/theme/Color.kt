@@ -41,9 +41,9 @@ val CyberAmberDim: Color get() = ActiveStudioPalette.value.secondaryDim
 
 val NeonMint: Color get() = ActiveStudioPalette.value.positive
 val NeonCoral: Color get() = ActiveStudioPalette.value.danger
-val NeonYellow = Color(0xFFFFD600)
-val NeonLavender = Color(0xFFB388FF)
-val NeonViolet = Color(0xFF7C4DFF)
+val NeonYellow: Color get() = if (ActiveStudioPalette.value.isLight) Color(0xFF9C6F00) else Color(0xFFFFD600)
+val NeonLavender: Color get() = if (ActiveStudioPalette.value.isLight) Color(0xFF5B35B5) else Color(0xFFB388FF)
+val NeonViolet: Color get() = if (ActiveStudioPalette.value.isLight) Color(0xFF4527A0) else Color(0xFF7C4DFF)
 
 val TextPrimary: Color get() = ActiveStudioPalette.value.textPrimary
 val TextSecondary: Color get() = ActiveStudioPalette.value.textSecondary

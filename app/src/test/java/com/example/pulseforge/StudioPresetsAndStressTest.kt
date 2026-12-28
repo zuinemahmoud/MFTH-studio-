@@ -74,9 +74,9 @@ class StudioPresetsAndStressTest {
     }
 
     @Test
-    fun allTenStudioThemesRoundTripById() {
+    fun allElevenStudioThemesRoundTripById() {
         val entries = com.example.ui.theme.StudioThemePreset.entries
-        assertEquals("Expected 10 studio themes", 10, entries.size)
+        assertEquals("Expected 11 studio themes", 11, entries.size)
         entries.forEach { theme ->
             val parsed = com.example.ui.theme.StudioThemePreset.fromId(theme.id)
             assertEquals(theme, parsed)

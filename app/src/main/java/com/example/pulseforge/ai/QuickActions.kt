@@ -1,16 +1,22 @@
 package com.example.pulseforge.ai
 
+import com.example.pulseforge.audio.MixerConsolePreset
+import com.example.pulseforge.audio.StudioPresets
 import com.example.pulseforge.commands.AddDrumFillCommand
 import com.example.pulseforge.commands.DropCutCommand
 import com.example.pulseforge.commands.HalfDoubleTempoCommand
 import com.example.pulseforge.commands.HumanizePatternCommand
 import com.example.pulseforge.commands.PulseCommand
+import com.example.pulseforge.commands.QuantizeNotesCommand
 import com.example.pulseforge.commands.RandomizeVelocitiesCommand
 import com.example.pulseforge.commands.ReversePatternCommand
+import com.example.pulseforge.commands.SetChannelStepsCommand
+import com.example.pulseforge.commands.SetSwingCommand
 import com.example.pulseforge.commands.StrumNotesCommand
 import com.example.pulseforge.commands.TransposeNotesCommand
-import com.example.pulseforge.commands.QuantizeNotesCommand
+import com.example.pulseforge.commands.CompositeCommand
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.model.StepData
 
 data class AiChatMessage(
     val id: String,
@@ -34,30 +40,31 @@ data class QuickActionDef(
 )
 
 object QuickActionsRegistry {
+    private fun resolveMelodicChannelId(project: PulseForgeProject): String {
+        return project.channels.firstOrNull { it.kind.name == "POLY_SYNTH" }?.id
+            ?: project.channels.firstOrNull()?.id
+            ?: "bass"
+    }
+
     val allActions: List<QuickActionDef> = listOf(
         // Instant local actions
         QuickActionDef("humanize", "Humaniser", QuickActionKind.LOCAL, buildLocalCommand = {
             HumanizePatternCommand(it.activePatternId, seed = System.currentTimeMillis().toInt())
         }),
         QuickActionDef("quantize", "Quantifier", QuickActionKind.LOCAL, buildLocalCommand = {
-            val chId = it.channels.firstOrNull { c -> c.kind.name == "POLY_SYNTH" }?.id ?: "bass"
-            QuantizeNotesCommand(it.activePatternId, chId, 24L)
+            QuantizeNotesCommand(it.activePatternId, resolveMelodicChannelId(it), 24L)
         }),
         QuickActionDef("trans_up", "+1 dt", QuickActionKind.LOCAL, buildLocalCommand = {
-            val chId = it.channels.firstOrNull { c -> c.kind.name == "POLY_SYNTH" }?.id ?: "bass"
-            TransposeNotesCommand(it.activePatternId, chId, 1)
+            TransposeNotesCommand(it.activePatternId, resolveMelodicChannelId(it), 1)
         }),
         QuickActionDef("trans_down", "-1 dt", QuickActionKind.LOCAL, buildLocalCommand = {
-            val chId = it.channels.firstOrNull { c -> c.kind.name == "POLY_SYNTH" }?.id ?: "bass"
-            TransposeNotesCommand(it.activePatternId, chId, -1)
+            TransposeNotesCommand(it.activePatternId, resolveMelodicChannelId(it), -1)
         }),
         QuickActionDef("oct_up", "+1 oct", QuickActionKind.LOCAL, buildLocalCommand = {
-            val chId = it.channels.firstOrNull { c -> c.kind.name == "POLY_SYNTH" }?.id ?: "bass"
-            TransposeNotesCommand(it.activePatternId, chId, 12)
+            TransposeNotesCommand(it.activePatternId, resolveMelodicChannelId(it), 12)
         }),
         QuickActionDef("oct_down", "-1 oct", QuickActionKind.LOCAL, buildLocalCommand = {
-            val chId = it.channels.firstOrNull { c -> c.kind.name == "POLY_SYNTH" }?.id ?: "bass"
-            TransposeNotesCommand(it.activePatternId, chId, -12)
+            TransposeNotesCommand(it.activePatternId, resolveMelodicChannelId(it), -12)
         }),
         QuickActionDef("double_bpm", "×2 BPM", QuickActionKind.LOCAL, buildLocalCommand = {
             HalfDoubleTempoCommand(2f)
@@ -80,6 +87,25 @@ object QuickActionsRegistry {
         QuickActionDef("drop_cut", "Coupure", QuickActionKind.LOCAL, buildLocalCommand = {
             DropCutCommand(it.activePatternId)
         }),
+        QuickActionDef("boost_punch", "Punch +", QuickActionKind.LOCAL, buildLocalCommand = {
+            StudioPresets.buildMixerPresetCommand(it, MixerConsolePreset.PUNCHY_DRUMS)
+        }),
+        QuickActionDef("clear_hats", "Hats OFF", QuickActionKind.LOCAL, buildLocalCommand = { proj ->
+            val pid = proj.activePatternId
+            val pat = proj.activePattern
+            val count = pat.stepCount.coerceAtLeast(16)
+            val emptySteps = List(count) { StepData(active = false, velocity = 0.7f, probability = 1f) }
+            val hatIds = listOf("chat", "ohat").filter { id -> proj.channels.any { it.id == id } }
+            val cmds = hatIds.map { id -> SetChannelStepsCommand(pid, id, emptySteps) }
+            if (cmds.isEmpty()) SetSwingCommand(proj.swing) else CompositeCommand(cmds, description = "Couper charlestons")
+        }),
+        QuickActionDef("groove_boost", "Swing +", QuickActionKind.LOCAL, buildLocalCommand = { proj ->
+            val nextSwing = (proj.swing + 0.06f).coerceIn(0f, 0.55f)
+            SetSwingCommand(nextSwing)
+        }),
+        QuickActionDef("reset_mix", "Mix Neutre", QuickActionKind.LOCAL, buildLocalCommand = {
+            StudioPresets.buildMixerPresetCommand(it, MixerConsolePreset.CLEAN_RESET)
+        }),
 
         // AI prompt quick actions
         QuickActionDef("ai_trap", "IA Trap", QuickActionKind.AI, "Fais un beat trap percutant à 140 BPM avec charlestons rapides et basse 808"),
@@ -94,22 +120,30 @@ object QuickActionsRegistry {
         QuickActionDef("ai_boombap", "IA Boom Bap", QuickActionKind.AI, "Fais un beat boom bap old-school à 90 BPM avec gros swing et snare claquante"),
         QuickActionDef("ai_synthwave", "IA Synthwave", QuickActionKind.AI, "Fais un beat synthwave rétro 80s à 118 BPM avec clap large et ligne de basse pulse"),
         QuickActionDef("ai_lofi", "IA Lo-Fi", QuickActionKind.AI, "Fais un beat lo-fi détendu à 82 BPM avec fort swing et vélocités douces"),
+        QuickActionDef("ai_dub", "IA Dub", QuickActionKind.AI, "Fais un groove dub spacieux à 78 BPM avec one-drop, delay écho et basse lourde"),
+        QuickActionDef("ai_funk", "IA Funk", QuickActionKind.AI, "Fais un groove funk syncopé à 110 BPM avec ghost notes, clap et basse bondissante"),
+        QuickActionDef("ai_dnb", "IA DnB", QuickActionKind.AI, "Fais un beat drum and bass liquid à 174 BPM avec break two-step et basse profonde"),
         QuickActionDef("ai_bass", "IA Basse", QuickActionKind.AI, "Ajoute une ligne de basse groovy qui suit les accords du morceau"),
         QuickActionDef("ai_melody", "IA Mélodie", QuickActionKind.AI, "Crée une mélodie accrocheuse sur le pattern actif"),
         QuickActionDef("ai_chords", "IA Accords", QuickActionKind.AI, "Ajoute une progression d'accords expressive"),
         QuickActionDef("ai_variation", "IA Variation", QuickActionKind.AI, "Propose une variation rythmique subtile sans changer le tempo"),
+        QuickActionDef("ai_rephrase_groove", "IA Reformuler", QuickActionKind.AI, "Reformule le groove actuel avec une autre syncope tout en gardant le tempo et la tonalité"),
+        QuickActionDef("ai_bridge", "IA Pont", QuickActionKind.AI, "Crée un pont / break contrasté avec automation filtre progressive pour relancer le morceau"),
         QuickActionDef("ai_fill", "IA Fill", QuickActionKind.AI, "Ajoute un fill dynamique de fin de mesure"),
         QuickActionDef("ai_drop", "IA Drop", QuickActionKind.AI, "Crée un build-up + coupure avant drop avec automation filtre"),
         QuickActionDef("ai_arrange", "IA Arranger", QuickActionKind.AI, "Arrange une structure couplet/refrain en plaçant les clips sur la playlist"),
         QuickActionDef("ai_automix", "IA Auto-Mix", QuickActionKind.AI, "Équilibre les volumes et panoramiques des canaux batterie selon les crêtes"),
+        QuickActionDef("ai_master_polish", "IA Master", QuickActionKind.AI, "Optimise la réserve dynamique (headroom), l'EQ et la compression du mix avant export"),
         QuickActionDef("ai_auto", "IA Automations", QuickActionKind.AI, "Ajoute des courbes d'automation expressives de filtre sur la mesure"),
         QuickActionDef("ai_hat_roll", "IA Rolls Hats", QuickActionKind.AI, "Ajoute des roulements rapides de charlestons et ghost notes subtiles"),
         QuickActionDef("ai_clean_groove", "IA Groove Épuré", QuickActionKind.AI, "Simplifie la batterie pour un groove minimaliste et percutant"),
         QuickActionDef("ai_sound", "IA Son", QuickActionKind.AI, "Conçois un patch synthé lead cyber brillant et punchy via set_synth_preset")
     )
 
-    val defaultPinnedIds: Set<String> = setOf(
-        "humanize", "fill_local", "drop_cut", "rand_vel", "reverse",
-        "ai_rai", "ai_trap", "ai_techno", "ai_reggaeton", "ai_afro", "ai_automix"
+    val defaultPinnedOrder: List<String> = listOf(
+        "humanize", "fill_local", "drop_cut", "boost_punch", "groove_boost", "clear_hats",
+        "ai_rai", "ai_trap", "ai_dub", "ai_dnb", "ai_master_polish", "ai_rephrase_groove"
     )
+
+    val defaultPinnedIds: Set<String> = defaultPinnedOrder.toSet()
 }
