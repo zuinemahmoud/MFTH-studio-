@@ -102,7 +102,7 @@ private val SynthwavePalette = StudioPalette(
     danger = Color(0xFFFF4D6D),
     textPrimary = Color(0xFFFAF0FF),
     textSecondary = Color(0xFFC2A8DC),
-    textMuted = Color(0xFF7D6399),
+    textMuted = Color(0xFF9178B0),
     stepEven = Color(0xFF24163D),
     stepOdd = Color(0xFF1A0F2E)
 )
@@ -123,7 +123,7 @@ private val AcidMatrixPalette = StudioPalette(
     danger = Color(0xFFFF4A6E),
     textPrimary = Color(0xFFECFFF3),
     textSecondary = Color(0xFF93BEA4),
-    textMuted = Color(0xFF567D66),
+    textMuted = Color(0xFF6B947C),
     stepEven = Color(0xFF15291D),
     stepOdd = Color(0xFF0E1C14)
 )
@@ -144,7 +144,7 @@ private val TitaniumPalette = StudioPalette(
     danger = Color(0xFFF85149),
     textPrimary = Color(0xFFF0F6FC),
     textSecondary = Color(0xFFA0AEBD),
-    textMuted = Color(0xFF6A7786),
+    textMuted = Color(0xFF8190A1),
     stepEven = Color(0xFF202833),
     stepOdd = Color(0xFF171D26)
 )
@@ -165,7 +165,7 @@ private val ObsidianRedPalette = StudioPalette(
     danger = Color(0xFFFF5E78),
     textPrimary = Color(0xFFFFF2F4),
     textSecondary = Color(0xFFD1A9B0),
-    textMuted = Color(0xFF8C6168),
+    textMuted = Color(0xFFA0747B),
     stepEven = Color(0xFF241318),
     stepOdd = Color(0xFF190D11)
 )
@@ -228,7 +228,7 @@ private val DeepVioletPalette = StudioPalette(
     danger = Color(0xFFF472B6),
     textPrimary = Color(0xFFF5F3FF),
     textSecondary = Color(0xFFB8B0E6),
-    textMuted = Color(0xFF746B9E),
+    textMuted = Color(0xFF8A80B8),
     stepEven = Color(0xFF1E1A40),
     stepOdd = Color(0xFF14122B)
 )
@@ -249,7 +249,7 @@ private val EmeraldNoirPalette = StudioPalette(
     danger = Color(0xFFFB7185),
     textPrimary = Color(0xFFECFDF5),
     textSecondary = Color(0xFF9BC7B6),
-    textMuted = Color(0xFF5C8576),
+    textMuted = Color(0xFF6E998A),
     stepEven = Color(0xFF162922),
     stepOdd = Color(0xFF0F1C18)
 )
@@ -270,7 +270,7 @@ private val SunsetBronzePalette = StudioPalette(
     danger = Color(0xFFFF4D6D),
     textPrimary = Color(0xFFFFF5F2),
     textSecondary = Color(0xFFD6B4AA),
-    textMuted = Color(0xFF916E64),
+    textMuted = Color(0xFFA37F75),
     stepEven = Color(0xFF2B1C18),
     stepOdd = Color(0xFF1E1310)
 )

@@ -91,6 +91,8 @@ fun LocalModelBridgeCard(
     onUpdateLocalPort: (String) -> Unit,
     onScanLocal: () -> Unit,
     onActivateProbe: (LocalServerProbeResult) -> Unit,
+    localHostInput: String = "127.0.0.1",
+    onUpdateLocalHost: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -118,7 +120,7 @@ fun LocalModelBridgeCard(
                 Icon(Icons.Filled.Memory, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(18.dp))
                 Column {
                     Text(
-                        text = "Mode B · Modèles locaux téléphone & Bascule",
+                        text = "Mode B · Local / LAN & Bascule intelligente",
                         style = MaterialTheme.typography.titleSmall.copy(
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold
@@ -178,16 +180,75 @@ fun LocalModelBridgeCard(
             }
         }
 
-        // Localhost port scanner row
+        // Quick host preset chips (localhost, emulator, custom LAN hint)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Hôte :",
+                style = MaterialTheme.typography.labelSmall.copy(color = palette.textSecondary, fontWeight = FontWeight.Bold)
+            )
+            listOf(
+                "127.0.0.1" to "Téléphone (127.0.0.1)",
+                "10.0.2.2" to "PC Émulateur (10.0.2.2)"
+            ).forEach { (hostVal, hostLabel) ->
+                val selected = localHostInput.trim().ifEmpty { "127.0.0.1" } == hostVal
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 7.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(if (selected) palette.primary.copy(alpha = 0.2f) else palette.console)
+                        .border(1.dp, if (selected) palette.primary else palette.borderSubtle, RoundedCornerShape(7.dp))
+                        .clickable { onUpdateLocalHost(hostVal) }
+                        .padding(horizontal = 9.dp)
+                        .testTag("local_host_chip_${hostVal.replace('.', '_')}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = hostLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (selected) palette.primary else palette.textSecondary,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        )
+                    )
+                }
+            }
+        }
+
+        // Custom LAN host + port scanner row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedTextField(
+                value = localHostInput,
+                onValueChange = onUpdateLocalHost,
+                label = { Text("Hôte LAN") },
+                placeholder = { Text("192.168.1.x") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.primary,
+                    unfocusedBorderColor = palette.border,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary
+                ),
+                modifier = Modifier
+                    .weight(1.3f)
+                    .testTag("local_llm_host_input")
+            )
+            OutlinedTextField(
                 value = localPortInput,
                 onValueChange = onUpdateLocalPort,
-                label = { Text("Port local (ex: 11434)") },
+                label = { Text("Port") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -197,7 +258,7 @@ fun LocalModelBridgeCard(
                     unfocusedTextColor = palette.textPrimary
                 ),
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.75f)
                     .testTag("local_llm_port_input")
             )
             Button(
@@ -218,10 +279,10 @@ fun LocalModelBridgeCard(
                         color = palette.background
                     )
                 } else {
-                    Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Filled.Search, contentDescription = "Scanner hôte LAN", modifier = Modifier.size(17.dp))
                 }
                 Spacer(Modifier.width(5.dp))
-                Text(if (localScanBusy) "Chargement…" else "Détecter", fontWeight = FontWeight.Bold)
+                Text(if (localScanBusy) "Scan…" else "Détecter", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -236,6 +297,7 @@ fun LocalModelBridgeCard(
                 sorted.forEach { probe ->
                     val active = probe.status == LocalServerStatus.RUNNING
                     val dotColor = if (active) palette.positive else palette.textMuted
+                    val hostTag = if (probe.host == "127.0.0.1") "" else probe.host
                     Row(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -255,7 +317,7 @@ fun LocalModelBridgeCard(
                         Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
                         Column {
                             Text(
-                                text = ":${probe.port} · ${probe.status.label}",
+                                text = "$hostTag:${probe.port} · ${probe.status.label}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = if (active) palette.positive else palette.textMuted,
                                     fontWeight = FontWeight.Bold

@@ -1,5 +1,13 @@
 package com.example.pulseforge.ui
 
+enum class WikiCategory(val label: String) {
+    ALL("Tous"),
+    AUDIO_BT("Audio & BT"),
+    MIDI_LIVE("MIDI & Live"),
+    AI_LOCAL("IA & Local"),
+    MIX_PRESETS("Mix & UI")
+}
+
 data class WikiArticle(
     val id: String,
     val title: String,
@@ -7,7 +15,8 @@ data class WikiArticle(
     val tabLabel: String,
     val keywords: List<String>,
     val summary: String,
-    val steps: List<String>
+    val steps: List<String>,
+    val category: WikiCategory = WikiCategory.MIX_PRESETS
 )
 
 object InteractiveWikiCatalog {
@@ -64,15 +73,29 @@ object InteractiveWikiCatalog {
         ),
         WikiArticle(
             id = "live",
-            title = "Scènes Live, Stutter & MIDI",
+            title = "Scènes Live, Stutter & Transitions",
             tabId = "live",
             tabLabel = "Live",
-            keywords = listOf("live", "stutter", "tape", "xy", "midi", "panic", "scène"),
-            summary = "Performer en direct avec pads de scènes, Stutter rythmique, Tape-Stop et contrôleurs MIDI USB/BT.",
+            keywords = listOf("live", "stutter", "tape", "xy", "latch", "verrou", "scène", "transition", "quantify"),
+            summary = "Performer en direct avec scènes quantifiées (1 mes, 1/2, 1/4), barre de phase, Stutter 1/4 à 1/32, Tape-Stop et Pad XY avec verrou.",
             steps = listOf(
-                "Maintenez le pad XY pour balayer le filtre ou déclencher le Stutter.",
-                "Connectez un clavier ou pad MIDI depuis le bouton MIDI."
-            )
+                "En lecture, toucher une scène la met en file d'attente jusqu'au prochain repère rythmique.",
+                "Activez le cadenas du Pad XY pour maintenir le filtre après avoir levé le doigt, ou touchez Reset."
+            ),
+            category = WikiCategory.MIDI_LIVE
+        ),
+        WikiArticle(
+            id = "midi_learn",
+            title = "MIDI Learn & Mapping CC persistant",
+            tabId = "live",
+            tabLabel = "Live",
+            keywords = listOf("midi", "learn", "cc", "usb", "bluetooth", "clavier", "potentiomètre", "mapping", "persistant"),
+            summary = "Associez n'importe quel potentiomètre ou bouton CC de votre contrôleur MIDI USB/BT à Volume, Swing, Filtre XY, Stutter, Tape-Stop ou Lecture.",
+            steps = listOf(
+                "Ouvrez « MIDI » dans Mode Live ou le Menu Intelligent et connectez votre périphérique.",
+                "Touchez « Learn » sur la cible souhaitée, puis bougez le potentiomètre CC : le mapping est sauvegardé automatiquement."
+            ),
+            category = WikiCategory.MIDI_LIVE
         ),
         WikiArticle(
             id = "score",
@@ -104,24 +127,53 @@ object InteractiveWikiCatalog {
             tabId = "ai",
             tabLabel = "IA",
             keywords = listOf("ia", "ai", "local", "ollama", "api", "clé", "streaming", "recette", "chaîne"),
-            summary = "Double moteur IA unifié : API personnalisée (Mode A) ou petit modèle local sur téléphone (Mode B).",
+            summary = "Double moteur IA unifié : API personnalisée (Mode A) ou petit modèle local sur téléphone/LAN (Mode B).",
             steps = listOf(
                 "Mode A : ajoutez une URL compatible OpenAI et votre clé chiffrée Android Keystore.",
                 "Mode B : dans Fournisseurs, touchez « Détecter » pour scanner les ports locaux (11434, 8080, 1234…).",
-                "Réglez l'ordre « Local → API » ou « API → Local » avec bascule automatique."
-            )
+                "Réglez l'ordre « Local → API » ou « API → Local » avec bascule automatique par latence."
+            ),
+            category = WikiCategory.AI_LOCAL
+        ),
+        WikiArticle(
+            id = "local_lan_llm",
+            title = "IA Locale / LAN, Santé & Bascule rapide",
+            tabId = "providers",
+            tabLabel = "Fournisseurs",
+            keywords = listOf("lan", "ip", "192.168", "10.0.2.2", "santé", "health", "latence", "failover", "bascule", "modèle", "recherche", "ollama"),
+            summary = "Scannez un serveur LLM sur votre réseau local privé, vérifiez sa latence et changez de modèle en 1 tap depuis l'onglet IA.",
+            steps = listOf(
+                "Saisissez votre IP privée (ex: 192.168.1.25) ou choisissez « PC Émulateur (10.0.2.2) » puis « Détecter ».",
+                "Utilisez l'icône Santé sur chaque fournisseur pour mesurer la latence et rafraîchir le cache des modèles.",
+                "Dans l'onglet IA, touchez la pastille « ⇄ Modèle » pour rechercher et activer un modèle instantanément."
+            ),
+            category = WikiCategory.AI_LOCAL
         ),
         WikiArticle(
             id = "audio_diag",
-            title = "Audio Stable, Bluetooth & Profil Portable",
+            title = "Audio Stable, Bluetooth & Garde-fous Latence",
+            tabId = "live",
+            tabLabel = "Live",
+            keywords = listOf("bluetooth", "son", "latence", "décrochage", "coupure", "buffer", "stable", "batterie", "profil", "journal", "à propos"),
+            summary = "Auto-détection Bluetooth/casque, bandeau d'alerte latence dans Mode Live, AudioFocus propre et profil JSON portable.",
+            steps = listOf(
+                "En Bluetooth ou dès qu'une coupure apparaît, touchez « Activer Stable » dans le bandeau audio du Mode Live.",
+                "Depuis le Menu Intelligent (bouton IA flottant) ou « À propos MFTH », exportez votre profil portable ou consultez le journal."
+            ),
+            category = WikiCategory.AUDIO_BT
+        ),
+        WikiArticle(
+            id = "themes_accessibility",
+            title = "11 Thèmes, Clair Studio, TalkBack & Ergonomie",
             tabId = "rack",
             tabLabel = "Rack",
-            keywords = listOf("bluetooth", "son", "latence", "décrochage", "batterie", "profil", "journal", "à propos"),
-            summary = "Auto-détection Bluetooth/casque, AudioFocus propre, mode économie batterie et profil JSON portable.",
+            keywords = listOf("thème", "contraste", "clair", "daylight", "talkback", "accessibilité", "portrait", "paysage", "compact", "wcag"),
+            summary = "Contraste audité sur les 11 palettes (y compris Clair Studio plein jour), cibles tactiles 48 dp, annonces TalkBack et vues adaptatives portrait/paysage.",
             steps = listOf(
-                "En Bluetooth, laissez le mode « Stable » activé pour zéro coupure.",
-                "Depuis le Menu Intelligent (bouton IA flottant) ou « À propos MFTH », exportez votre profil portable ou consultez le journal."
-            )
+                "Basculez entre les 11 thèmes depuis le Menu Intelligent IA ou le bouton ⚡ Accès rapide.",
+                "Sur petit écran portrait, Live et IA découpent leurs panneaux en onglets clairs sans texte coupé."
+            ),
+            category = WikiCategory.MIX_PRESETS
         ),
         WikiArticle(
             id = "presets_library",
@@ -134,7 +186,8 @@ object InteractiveWikiCatalog {
                 "Ouvrez « Presets » depuis le Menu Intelligent IA ou le bouton ⚡ Accès rapide.",
                 "Touchez « Capturer » pour sauvegarder votre tempo, swing, FX Master et gains actuels.",
                 "Épinglez vos favoris (★), dupliquez, exportez un preset individuel ou toute la bibliothèque en JSON."
-            )
+            ),
+            category = WikiCategory.MIX_PRESETS
         ),
         WikiArticle(
             id = "shortcuts_quick_actions",
@@ -147,7 +200,8 @@ object InteractiveWikiCatalog {
                 "Appui long sur l'icône PulseForge sur votre écran d'accueil Android pour ouvrir Rack, Mixeur, IA ou Diagnostic.",
                 "Touchez l'icône réglages de la barre Quick Actions pour épingler, réorganiser (↑ / ↓) ou rétablir l'ordre par défaut.",
                 "Les suggestions contextuelles s'adaptent au CPU, Bluetooth, vélocités plates, onglet actif et Mode A / B / hors-ligne."
-            )
+            ),
+            category = WikiCategory.AI_LOCAL
         )
     )
 
@@ -156,11 +210,12 @@ object InteractiveWikiCatalog {
         return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase()
     }
 
-    fun search(query: String): List<WikiArticle> {
+    fun search(query: String, category: WikiCategory = WikiCategory.ALL): List<WikiArticle> {
+        val base = if (category == WikiCategory.ALL) articles else articles.filter { it.category == category }
         val q = normalize(query)
-        if (q.isEmpty()) return articles
+        if (q.isEmpty()) return base
         val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
-        return articles.filter { art ->
+        return base.filter { art ->
             val hay = buildString {
                 append(normalize(art.title)).append(' ')
                 append(normalize(art.summary)).append(' ')
@@ -168,7 +223,7 @@ object InteractiveWikiCatalog {
                 append(normalize(art.steps.joinToString(" ")))
             }
             tokens.any { hay.contains(it) }
-        }.ifEmpty { articles }
+        }.ifEmpty { if (category == WikiCategory.ALL) articles else emptyList() }
     }
 
     fun buildOfflineAnswer(question: String): String {

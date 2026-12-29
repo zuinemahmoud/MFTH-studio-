@@ -145,6 +145,8 @@ fun PulseForgeScreen(
     val midiDevices by viewModel.midiDevices.collectAsStateWithLifecycle()
     val midiConnectedName by viewModel.midiConnectedName.collectAsStateWithLifecycle()
     val midiLastEvent by viewModel.midiLastEvent.collectAsStateWithLifecycle()
+    val midiMappings by viewModel.midiMappings.collectAsStateWithLifecycle()
+    val midiLearningTarget by viewModel.midiLearningTarget.collectAsStateWithLifecycle()
     val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
 
     val catalog by aiViewModel.catalog.collectAsStateWithLifecycle()
@@ -164,9 +166,11 @@ fun PulseForgeScreen(
     val routingMode by aiViewModel.routingMode.collectAsStateWithLifecycle()
     val autoSwitchMode by aiViewModel.autoSwitchMode.collectAsStateWithLifecycle()
     val customSystemGuidance by aiViewModel.customSystemGuidance.collectAsStateWithLifecycle()
+    val localHostInput by aiViewModel.localHostInput.collectAsStateWithLifecycle()
     val localPortInput by aiViewModel.localPortInput.collectAsStateWithLifecycle()
     val localProbes by aiViewModel.localProbes.collectAsStateWithLifecycle()
     val localScanBusy by aiViewModel.localScanBusy.collectAsStateWithLifecycle()
+    val healthCheckingId by aiViewModel.healthCheckingId.collectAsStateWithLifecycle()
     val streamingPreviewText by aiViewModel.streamingPreviewText.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -666,6 +670,9 @@ fun PulseForgeScreen(
                             viewModel.refreshMidiDevices()
                             showMidiDialog = true
                         },
+                        onEnableStableBuffer = {
+                            viewModel.setStableBufferMode(true)
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -764,6 +771,8 @@ fun PulseForgeScreen(
                         contextualSuggestions = smartSuggestions,
                         onTriggerSuggestion = triggerSuggestion,
                         onDismissSuggestion = { sugId -> dismissedSuggestionIds = dismissedSuggestionIds + sugId },
+                        providersList = providers,
+                        onQuickSelectModel = aiViewModel::quickSelectModel,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -794,6 +803,10 @@ fun PulseForgeScreen(
                         onDraftFromCatalog = aiViewModel::draftFromCatalog,
                         onImportCatalogJson = aiViewModel::importCatalogJson,
                         onResetCatalog = aiViewModel::resetCatalogToBundled,
+                        localHostInput = localHostInput,
+                        onUpdateLocalHost = aiViewModel::updateLocalHostInput,
+                        healthCheckingId = healthCheckingId,
+                        onCheckHealth = aiViewModel::checkProviderHealth,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1019,7 +1032,16 @@ fun PulseForgeScreen(
             onRefresh = viewModel::refreshMidiDevices,
             onConnect = viewModel::connectMidiDevice,
             onDisconnect = viewModel::disconnectMidiDevice,
-            onDismiss = { showMidiDialog = false }
+            onDismiss = {
+                viewModel.cancelMidiLearn()
+                showMidiDialog = false
+            },
+            mappings = midiMappings,
+            learningTarget = midiLearningTarget,
+            onStartLearn = viewModel::startMidiLearn,
+            onCancelLearn = viewModel::cancelMidiLearn,
+            onRemoveMapping = viewModel::removeMidiMapping,
+            onResetMappings = viewModel::resetMidiMappings
         )
     }
 

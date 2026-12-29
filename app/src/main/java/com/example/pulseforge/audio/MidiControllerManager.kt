@@ -27,7 +27,8 @@ data class MidiDeviceSummary(
 class MidiControllerManager(
     context: Context,
     private val onNoteOn: (note: Int, velocity: Float) -> Unit,
-    private val onControlChange: (cc: Int, valueNorm: Float) -> Unit
+    private val onControlChange: (cc: Int, valueNorm: Float) -> Unit,
+    private val onLearnedCc: (target: MidiTarget, cc: Int) -> Unit = { _, _ -> }
 ) {
     private val midiSupported = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)
     private val midiManager = if (midiSupported) context.getSystemService(Context.MIDI_SERVICE) as? MidiManager else null
@@ -45,6 +46,18 @@ class MidiControllerManager(
     private val _lastEventText = MutableStateFlow("Aucun événement MIDI reçu")
     val lastEventText: StateFlow<String> = _lastEventText.asStateFlow()
 
+    private val _learningTarget = MutableStateFlow<MidiTarget?>(null)
+    val learningTarget: StateFlow<MidiTarget?> = _learningTarget.asStateFlow()
+
+    fun startLearn(target: MidiTarget) {
+        _learningTarget.value = target
+        _lastEventText.value = "MIDI Learn : bougez un potentiomètre pour « ${target.label} »…"
+    }
+
+    fun cancelLearn() {
+        _learningTarget.value = null
+    }
+
     private val receiver = object : MidiReceiver() {
         override fun onSend(msg: ByteArray, offset: Int, count: Int, timestamp: Long) {
             var i = offset
@@ -59,12 +72,24 @@ class MidiControllerManager(
                             val vel = (data2 / 127f).coerceIn(0.05f, 1f)
                             _lastEventText.value = "Note On #$data1 (vél $data2)"
                             onNoteOn(data1, vel)
+                        } else {
+                            _lastEventText.value = "Note Off #$data1"
                         }
                     }
+                    0x80 -> {
+                        _lastEventText.value = "Note Off #$data1"
+                    }
                     0xB0 -> {
-                        val norm = (data2 / 127f).coerceIn(0f, 1f)
-                        _lastEventText.value = "CC #$data1 = $data2"
-                        onControlChange(data1, norm)
+                        val pendingLearn = _learningTarget.value
+                        if (pendingLearn != null) {
+                            _learningTarget.value = null
+                            _lastEventText.value = "Assigné : CC #$data1 → ${pendingLearn.label}"
+                            onLearnedCc(pendingLearn, data1)
+                        } else {
+                            val norm = (data2 / 127f).coerceIn(0f, 1f)
+                            _lastEventText.value = "CC #$data1 = $data2"
+                            onControlChange(data1, norm)
+                        }
                     }
                 }
                 i += 3

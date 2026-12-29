@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -554,11 +556,12 @@ fun InteractiveWikiDialog(
 ) {
     val palette = LocalStudioPalette.current
     var query by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(WikiCategory.ALL) }
     var aiQuestion by remember { mutableStateOf("") }
     var aiAnswer by remember { mutableStateOf<Pair<String, String>?>(null) }
     var aiLoading by remember { mutableStateOf(false) }
 
-    val articles = remember(query) { InteractiveWikiCatalog.search(query) }
+    val articles = remember(query, selectedCategory) { InteractiveWikiCatalog.search(query, selectedCategory) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -672,7 +675,7 @@ fun InteractiveWikiDialog(
                         value = query,
                         onValueChange = { query = it },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = palette.textMuted) },
-                        placeholder = { Text("Filtrer les guides (bluetooth, mixeur, local…)", fontSize = 12.sp) },
+                        placeholder = { Text("Filtrer les guides (lan, midi learn, bluetooth, thème…)", fontSize = 12.sp) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = palette.secondary,
@@ -682,6 +685,38 @@ fun InteractiveWikiDialog(
                         ),
                         modifier = Modifier.fillMaxWidth().testTag("wiki_search_input")
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WikiCategory.entries.forEach { cat ->
+                            val active = selectedCategory == cat
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .padding(vertical = 7.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) palette.secondary.copy(alpha = 0.22f) else palette.surface)
+                                    .border(1.dp, if (active) palette.secondary else palette.borderSubtle, RoundedCornerShape(8.dp))
+                                    .clickable { selectedCategory = cat }
+                                    .padding(horizontal = 10.dp)
+                                    .testTag("wiki_cat_${cat.name.lowercase()}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = cat.label,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (active) palette.secondary else palette.textSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+                        }
+                    }
 
                     articles.forEach { art ->
                         Column(

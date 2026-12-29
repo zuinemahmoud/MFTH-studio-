@@ -83,6 +83,7 @@ import com.example.pulseforge.audio.AiChainPreset
 import com.example.pulseforge.audio.StudioPresets
 import com.example.pulseforge.providers.AiRoutingMode
 import com.example.pulseforge.providers.AiSystemPromptPreset
+import com.example.pulseforge.providers.ProviderConfig
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioPalette
 import java.text.Normalizer
@@ -247,6 +248,8 @@ fun AiAssistantScreen(
     contextualSuggestions: List<ContextualAiSuggestion> = emptyList(),
     onTriggerSuggestion: (ContextualAiSuggestion) -> Unit = {},
     onDismissSuggestion: (String) -> Unit = {},
+    providersList: List<ProviderConfig> = emptyList(),
+    onQuickSelectModel: (providerId: String, modelId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -256,6 +259,7 @@ fun AiAssistantScreen(
     var activeQaCategory by remember { mutableStateOf(AiIdeaCategory.ALL) }
     var portraitShowIdeas by remember { mutableStateOf(false) }
     var showSystemPromptDialog by remember { mutableStateOf(false) }
+    var showQuickModelDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(pendingProposal?.resume, pendingProposal?.actionSummaries) {
         if (pendingProposal != null) {
@@ -383,6 +387,39 @@ fun AiAssistantScreen(
                         fontWeight = FontWeight.Bold
                     )
                 )
+            }
+
+            // Live model search & quick-switch chip
+            val primaryProvider = remember(providersList) {
+                providersList.firstOrNull { it.enabled } ?: providersList.firstOrNull()
+            }
+            val activeModelShort = remember(primaryProvider) {
+                val raw = primaryProvider?.modelId?.ifBlank { primaryProvider.cachedModels.firstOrNull().orEmpty() }.orEmpty()
+                if (raw.isBlank()) "Modèles…" else raw.substringAfterLast('/').take(18)
+            }
+            if (providersList.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 7.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.surfaceElevated)
+                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                        .clickable { showQuickModelDialog = true }
+                        .padding(horizontal = 10.dp)
+                        .testTag("ai_quick_model_switch_chip"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "⇄ $activeModelShort",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = palette.textPrimary,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
             }
 
             FallbackBudget.entries.forEach { b ->
@@ -1060,6 +1097,15 @@ fun AiAssistantScreen(
             onApplyPreset = onApplySystemPromptPreset,
             onSaveGuidance = onSaveSystemGuidance,
             onDismiss = { showSystemPromptDialog = false }
+        )
+    }
+
+    if (showQuickModelDialog) {
+        QuickModelSwitchDialog(
+            providers = providersList,
+            onSelectModel = onQuickSelectModel,
+            onOpenProviders = onOpenProviders,
+            onDismiss = { showQuickModelDialog = false }
         )
     }
 }

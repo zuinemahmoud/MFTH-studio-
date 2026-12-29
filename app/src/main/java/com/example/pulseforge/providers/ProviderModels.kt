@@ -91,6 +91,33 @@ enum class AiRoutingMode(val id: String, val label: String, val shortDesc: Strin
         }
     }
 
+    fun orderProvidersSmart(
+        providers: List<ProviderConfig>,
+        allowAutoSwitch: Boolean = true,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<ProviderConfig> {
+        val base = orderProviders(providers, allowAutoSwitch)
+        val localPreferred = this == LOCAL_FIRST || this == LOCAL_ONLY
+        val tierRank: (ProviderConfig) -> Int = { p ->
+            val inCooldown = p.cooldownUntilMs > nowMs
+            val isLocal = p.looksLocal()
+            val modeBucket = when {
+                localPreferred && isLocal -> 0
+                localPreferred && !isLocal -> 1
+                !localPreferred && !isLocal -> 0
+                else -> 1
+            }
+            (if (inCooldown) 2 else 0) + modeBucket
+        }
+        return base.sortedWith(
+            compareBy<ProviderConfig>(
+                { tierRank(it) },
+                { it.lastError != null && it.cooldownUntilMs > nowMs },
+                { it.lastLatencyMs ?: Long.MAX_VALUE }
+            )
+        )
+    }
+
     companion object {
         fun fromId(id: String?): AiRoutingMode =
             entries.firstOrNull { it.id == id } ?: CLOUD_FIRST

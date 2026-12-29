@@ -105,6 +105,10 @@ fun ProvidersScreen(
     onDraftFromCatalog: (CatalogProviderEntry) -> ProviderConfig,
     onImportCatalogJson: (String) -> Unit,
     onResetCatalog: () -> Unit,
+    localHostInput: String = "127.0.0.1",
+    onUpdateLocalHost: (String) -> Unit = {},
+    healthCheckingId: String? = null,
+    onCheckHealth: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -215,7 +219,9 @@ fun ProvidersScreen(
                         onToggleAutoSwitch = onToggleAutoSwitch,
                         onUpdateLocalPort = onUpdateLocalPort,
                         onScanLocal = onScanLocal,
-                        onActivateProbe = onActivateProbe
+                        onActivateProbe = onActivateProbe,
+                        localHostInput = localHostInput,
+                        onUpdateLocalHost = onUpdateLocalHost
                     )
                 }
 
@@ -260,6 +266,8 @@ fun ProvidersScreen(
                             onMoveDown = { onMoveDown(provider.id) },
                             onDiscoverModels = { onDiscoverModels(provider.id) },
                             onTest = { onTestProvider(provider.id) },
+                            onCheckHealth = { onCheckHealth(provider.id) },
+                            isHealthChecking = healthCheckingId == provider.id,
                             onEdit = { editingProvider = provider },
                             onDelete = { onDeleteProvider(provider.id) }
                         )
@@ -388,7 +396,9 @@ private fun ProviderRowCard(
     onDiscoverModels: () -> Unit,
     onTest: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onCheckHealth: () -> Unit = {},
+    isHealthChecking: Boolean = false
 ) {
     val palette = LocalStudioPalette.current
     val isLocal = provider.looksLocal()
@@ -491,14 +501,26 @@ private fun ProviderRowCard(
         IconButton(onClick = onDiscoverModels, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Sync, contentDescription = "Découvrir modèles", tint = palette.primary, modifier = Modifier.size(18.dp))
         }
+        IconButton(
+            onClick = onCheckHealth,
+            enabled = !isHealthChecking,
+            modifier = Modifier.size(48.dp).testTag("provider_health_${provider.id}")
+        ) {
+            Icon(
+                Icons.Filled.NetworkCheck,
+                contentDescription = "Vérifier santé et latence de ${provider.name}",
+                tint = if (isHealthChecking) palette.secondary else palette.positive,
+                modifier = Modifier.size(18.dp)
+            )
+        }
         IconButton(onClick = onTest, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.NetworkCheck, contentDescription = "Tester", tint = palette.positive, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Refresh, contentDescription = "Tester réponse JSON de ${provider.name}", tint = palette.primary, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Edit, contentDescription = "Éditer", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Edit, contentDescription = "Éditer ${provider.name}", tint = palette.textPrimary, modifier = Modifier.size(18.dp))
         }
         IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Delete, contentDescription = "Supprimer", tint = palette.danger, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.Delete, contentDescription = "Supprimer ${provider.name}", tint = palette.danger, modifier = Modifier.size(18.dp))
         }
     }
 }

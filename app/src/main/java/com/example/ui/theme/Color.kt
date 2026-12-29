@@ -20,7 +20,7 @@ internal val DefaultNeonCoral = Color(0xFFFF3366)
 
 internal val DefaultTextPrimary = Color(0xFFEBF4FF)
 internal val DefaultTextSecondary = Color(0xFF94A6C2)
-internal val DefaultTextMuted = Color(0xFF5D708D)
+internal val DefaultTextMuted = Color(0xFF7286A6)
 
 internal val DefaultStepInactiveEven = Color(0xFF182133)
 internal val DefaultStepInactiveOdd = Color(0xFF121A29)

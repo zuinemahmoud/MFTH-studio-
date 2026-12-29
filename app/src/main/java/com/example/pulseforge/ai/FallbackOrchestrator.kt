@@ -135,7 +135,7 @@ class FallbackOrchestrator(
             onProgress(msg)
         }
 
-        val initialOrdered = routingMode.orderProviders(mutableProviders, allowAutoSwitch)
+        val initialOrdered = routingMode.orderProvidersSmart(mutableProviders, allowAutoSwitch, clockMs())
         if (initialOrdered.isEmpty()) {
             log("Aucun fournisseur actif pour ${routingMode.label} → secours algorithmique local.")
             return FallbackAttemptResult(
@@ -160,7 +160,7 @@ class FallbackOrchestrator(
                 )
             }
 
-            val orderedCandidates = routingMode.orderProviders(mutableProviders, allowAutoSwitch)
+            val orderedCandidates = routingMode.orderProvidersSmart(mutableProviders, allowAutoSwitch, clockMs())
             if (orderedCandidates.isEmpty()) {
                 log("Tous les fournisseurs ont été désactivés → secours algorithmique local.")
                 return FallbackAttemptResult(
@@ -376,7 +376,7 @@ class FallbackOrchestrator(
     ): Result<RawCompletionResult> {
         val mutableProviders = providers.toMutableList()
         val logs = mutableListOf<String>()
-        val candidates = routingMode.orderProviders(mutableProviders, allowAutoSwitch)
+        val candidates = routingMode.orderProvidersSmart(mutableProviders, allowAutoSwitch, clockMs())
         if (candidates.isEmpty()) {
             return Result.failure(IllegalStateException("Aucun fournisseur IA actif."))
         }

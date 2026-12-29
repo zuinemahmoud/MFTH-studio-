@@ -5,8 +5,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.audio.AutoCurvePreset
+import com.example.pulseforge.audio.MidiCcMapping
 import com.example.pulseforge.audio.MidiControllerManager
 import com.example.pulseforge.audio.MidiDeviceSummary
+import com.example.pulseforge.audio.MidiMappingCodec
+import com.example.pulseforge.audio.MidiMappingStore
+import com.example.pulseforge.audio.MidiTarget
 import com.example.pulseforge.audio.MixerConsolePreset
 import com.example.pulseforge.audio.PulseAudioEngine
 import com.example.pulseforge.audio.StudioPresets
@@ -103,6 +107,10 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     private val _recordingAutomation = MutableStateFlow(false)
     val recordingAutomation: StateFlow<Boolean> = _recordingAutomation.asStateFlow()
 
+    private val midiMappingStore = MidiMappingStore(application)
+    private val _midiMappings = MutableStateFlow(midiMappingStore.load())
+    val midiMappings: StateFlow<List<MidiCcMapping>> = _midiMappings.asStateFlow()
+
     val midiManager = MidiControllerManager(
         context = application,
         onNoteOn = { note, vel ->
@@ -113,16 +121,19 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
             }
         },
         onControlChange = { cc, norm ->
-            when (cc) {
-                7 -> setMasterVolume(norm * 1.1f, recordUndo = false)
-                1, 74 -> setLiveXy(enabled = true, x = norm, y = engine.liveFxState.xyY, mode = engine.liveFxState.xyMode)
-            }
+            dispatchMidiCc(cc, norm)
+        },
+        onLearnedCc = { target, cc ->
+            val updated = MidiMappingCodec.assign(_midiMappings.value, cc, target)
+            _midiMappings.value = updated
+            midiMappingStore.save(updated)
         }
     )
 
     val midiDevices: StateFlow<List<MidiDeviceSummary>> = midiManager.devices
     val midiConnectedName: StateFlow<String?> = midiManager.connectedName
     val midiLastEvent: StateFlow<String> = midiManager.lastEventText
+    val midiLearningTarget: StateFlow<MidiTarget?> = midiManager.learningTarget
 
     private val _stressTest = MutableStateFlow(StressTestState())
     val stressTest: StateFlow<StressTestState> = _stressTest.asStateFlow()
@@ -530,6 +541,35 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     fun refreshMidiDevices() = midiManager.refreshDevices()
     fun connectMidiDevice(deviceId: Int) = midiManager.connect(deviceId)
     fun disconnectMidiDevice() = midiManager.disconnect()
+    fun startMidiLearn(target: MidiTarget) = midiManager.startLearn(target)
+    fun cancelMidiLearn() = midiManager.cancelLearn()
+
+    fun removeMidiMapping(cc: Int) {
+        val updated = MidiMappingCodec.removeCc(_midiMappings.value, cc)
+        _midiMappings.value = updated
+        midiMappingStore.save(updated)
+    }
+
+    fun resetMidiMappings() {
+        _midiMappings.value = midiMappingStore.reset()
+    }
+
+    private fun dispatchMidiCc(cc: Int, norm: Float) {
+        val target = MidiMappingCodec.targetForCc(_midiMappings.value, cc) ?: return
+        when (target) {
+            MidiTarget.MASTER_VOLUME -> setMasterVolume(norm * 1.1f, recordUndo = false)
+            MidiTarget.SWING -> setSwing(norm * 0.6f, recordUndo = false)
+            MidiTarget.XY_X -> setLiveXy(enabled = true, x = norm, y = engine.liveFxState.xyY, mode = engine.liveFxState.xyMode)
+            MidiTarget.XY_Y -> setLiveXy(enabled = true, x = engine.liveFxState.xyX, y = norm * 0.88f, mode = engine.liveFxState.xyMode)
+            MidiTarget.STUTTER_TOGGLE -> if (norm >= 0.5f) {
+                setLiveStutter(true, engine.liveFxState.stutterDivisionBeats)
+            } else {
+                setLiveStutter(false, engine.liveFxState.stutterDivisionBeats)
+            }
+            MidiTarget.TAPE_STOP_TOGGLE -> setLiveTapeStop(norm >= 0.5f)
+            MidiTarget.PLAY_PAUSE -> if (norm >= 0.5f) togglePlayPause()
+        }
+    }
 
     fun encodeProjectJson(): String = repository.encodeToJson(project.value)
 

@@ -60,6 +60,9 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     )
     val customSystemGuidance: StateFlow<String> = _customSystemGuidance.asStateFlow()
 
+    private val _localHostInput = MutableStateFlow(aiPrefs.getString("local_host", "127.0.0.1") ?: "127.0.0.1")
+    val localHostInput: StateFlow<String> = _localHostInput.asStateFlow()
+
     private val _localPortInput = MutableStateFlow(aiPrefs.getString("local_port", "11434") ?: "11434")
     val localPortInput: StateFlow<String> = _localPortInput.asStateFlow()
 
@@ -68,6 +71,9 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
 
     private val _localScanBusy = MutableStateFlow(false)
     val localScanBusy: StateFlow<Boolean> = _localScanBusy.asStateFlow()
+
+    private val _healthCheckingId = MutableStateFlow<String?>(null)
+    val healthCheckingId: StateFlow<String?> = _healthCheckingId.asStateFlow()
 
     private val _streamingPreviewText = MutableStateFlow("")
     val streamingPreviewText: StateFlow<String> = _streamingPreviewText.asStateFlow()
@@ -144,6 +150,12 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         setCustomSystemGuidance(preset.extraGuidance)
     }
 
+    fun updateLocalHostInput(hostText: String) {
+        val cleaned = hostText.trim().take(64)
+        _localHostInput.value = cleaned
+        aiPrefs.edit().putString("local_host", cleaned.ifEmpty { "127.0.0.1" }).apply()
+    }
+
     fun updateLocalPortInput(portText: String) {
         val digitsOnly = portText.filter { it.isDigit() }.take(5)
         _localPortInput.value = digitsOnly
@@ -153,21 +165,75 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     fun scanLocalServers() {
         if (_localScanBusy.value) return
         _localScanBusy.value = true
+        val customHost = LocalLlmDetector.normalizeLocalHost(_localHostInput.value)
         val customPort = _localPortInput.value.toIntOrNull()
         viewModelScope.launch {
             try {
-                val results = localDetector.scanCommonPorts(extraPort = customPort)
+                val results = localDetector.scanCommonPorts(extraPort = customPort, host = customHost)
                 _localProbes.value = results
                 val runningCount = results.count { it.status.name == "RUNNING" }
-                _statusBanner.value = if (runningCount > 0) {
-                    "$runningCount serveur(s) local(aux) détecté(s) sur le téléphone."
-                } else {
-                    "Aucun serveur local détecté (ports vérifiés : ${results.joinToString { it.port.toString() }})."
+                val refusedMsg = results.firstOrNull()?.takeIf {
+                    results.size == 1 && it.errorMessage?.startsWith("Hôte refusé") == true
+                }?.errorMessage
+                _statusBanner.value = when {
+                    refusedMsg != null -> refusedMsg
+                    runningCount > 0 -> "$runningCount serveur(s) détecté(s) sur $customHost."
+                    else -> "Aucun serveur détecté sur $customHost (ports : ${results.joinToString { it.port.toString() }})."
                 }
             } finally {
                 _localScanBusy.value = false
             }
         }
+    }
+
+    fun checkProviderHealth(providerId: String) {
+        val target = _providers.value.firstOrNull { it.id == providerId } ?: return
+        if (_healthCheckingId.value != null) return
+        _healthCheckingId.value = providerId
+        viewModelScope.launch {
+            try {
+                val key = providerRepo.vault.getApiKey(providerId)
+                val probe = localDetector.checkProviderHealth(target, key)
+                val isUp = probe.status.name == "RUNNING"
+                val mergedModels = if (probe.models.isNotEmpty()) probe.models else target.cachedModels
+                val updated = target.copy(
+                    lastLatencyMs = probe.latencyMs,
+                    lastError = if (isUp) null else (probe.errorMessage ?: "Injoignable"),
+                    cooldownUntilMs = if (isUp) 0L else target.cooldownUntilMs,
+                    cachedModels = mergedModels,
+                    modelsCachedAtMs = if (probe.models.isNotEmpty()) System.currentTimeMillis() else target.modelsCachedAtMs
+                )
+                _providers.value = providerRepo.upsertProvider(_providers.value, updated, null)
+                _statusBanner.value = if (isUp) {
+                    "Santé OK : ${target.name} (${probe.latencyMs} ms · ${mergedModels.size} modèle(s))"
+                } else {
+                    "Santé KO : ${target.name} (${probe.errorMessage ?: "injoignable"})"
+                }
+            } finally {
+                _healthCheckingId.value = null
+            }
+        }
+    }
+
+    fun quickSelectModel(providerId: String, modelId: String) {
+        val target = _providers.value.firstOrNull { it.id == providerId } ?: return
+        val cleanModel = modelId.trim()
+        if (cleanModel.isEmpty()) return
+        val updatedModels = (listOf(cleanModel) + target.cachedModels).distinct()
+        val updated = target.copy(
+            enabled = true,
+            modelId = cleanModel,
+            modelMode = ModelSelectionMode.MANUAL,
+            cachedModels = updatedModels,
+            cooldownUntilMs = 0L,
+            lastError = null
+        )
+        // Promote chosen provider ahead of others in its tier by updating list order cleanly
+        val others = _providers.value.filterNot { it.id == providerId }
+        val newList = listOf(updated) + others
+        _providers.value = newList
+        providerRepo.saveProviders(newList)
+        _statusBanner.value = "Modèle actif : $cleanModel (${target.name})"
     }
 
     fun activateLocalProbe(probe: LocalServerProbeResult) {

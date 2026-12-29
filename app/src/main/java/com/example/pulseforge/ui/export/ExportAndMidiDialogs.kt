@@ -58,7 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.pulseforge.audio.MidiCcMapping
 import com.example.pulseforge.audio.MidiDeviceSummary
+import com.example.pulseforge.audio.MidiMappingCodec
+import com.example.pulseforge.audio.MidiTarget
 import com.example.pulseforge.files.ExportFormat
 import com.example.pulseforge.files.ExportMetadata
 import com.example.pulseforge.files.ProjectExporter
@@ -495,7 +498,13 @@ fun MidiControllerDialog(
     onRefresh: () -> Unit,
     onConnect: (Int) -> Unit,
     onDisconnect: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    mappings: List<MidiCcMapping> = MidiMappingCodec.defaultMappings,
+    learningTarget: MidiTarget? = null,
+    onStartLearn: (MidiTarget) -> Unit = {},
+    onCancelLearn: () -> Unit = {},
+    onRemoveMapping: (Int) -> Unit = {},
+    onResetMappings: () -> Unit = {}
 ) {
     val palette = LocalStudioPalette.current
     Dialog(
@@ -610,12 +619,110 @@ fun MidiControllerDialog(
                             .padding(8.dp)
                     ) {
                         Text(
-                            text = "Dernier signal : $lastEventText\nCC 7 = Volume Master · CC 1/74 = Filtre XY",
+                            text = if (learningTarget != null) {
+                                "⏳ Apprentissage actif : « ${learningTarget.label} » — bougez un potentiomètre ou bouton CC."
+                            } else {
+                                "Dernier signal : $lastEventText"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                color = palette.primary,
+                                color = if (learningTarget != null) palette.secondary else palette.primary,
                                 fontFamily = JetBrainsMonoFontFamily
                             )
                         )
+                    }
+
+                    // Interactive MIDI Learn & Persistent CC Mapping
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "MIDI Learn · Mapping CC persistant",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = palette.secondary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                onCancelLearn()
+                                onResetMappings()
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("midi_reset_mappings_button")
+                        ) {
+                            Text("Défaut", color = palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    MidiTarget.entries.forEach { target ->
+                        val assignedCc = mappings.filter { it.target == target }.map { it.cc }
+                        val isLearning = learningTarget == target
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isLearning) palette.secondary.copy(alpha = 0.16f) else palette.surface)
+                                .border(
+                                    1.dp,
+                                    if (isLearning) palette.secondary else palette.borderSubtle,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = target.label,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                                Text(
+                                    text = if (assignedCc.isEmpty()) "Non assigné" else assignedCc.joinToString(" · ") { "CC #$it" },
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (assignedCc.isEmpty()) palette.textMuted else palette.positive,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp
+                                    )
+                                )
+                            }
+                            if (assignedCc.isNotEmpty() && !isLearning) {
+                                IconButton(
+                                    onClick = { assignedCc.forEach(onRemoveMapping) },
+                                    modifier = Modifier.testTag("midi_clear_${target.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Effacer CC pour ${target.label}",
+                                        tint = palette.textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    if (isLearning) onCancelLearn() else onStartLearn(target)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isLearning) palette.danger else palette.primary,
+                                    contentColor = palette.background
+                                ),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("midi_learn_${target.id}")
+                            ) {
+                                Text(
+                                    text = if (isLearning) "Stop" else "Learn",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
                     }
                 }
             }
