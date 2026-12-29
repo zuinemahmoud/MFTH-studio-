@@ -94,6 +94,9 @@ jobs:
           if [ -d "$SDK_ROOT/platforms/android-36" ] && [ ! -e "$SDK_ROOT/platforms/android-36.0" ]; then
             ln -s android-36 "$SDK_ROOT/platforms/android-36.0"
             echo "Lien symbolique créé : platforms/android-36.0 -> android-36"
+          elif [ -d "$SDK_ROOT/platforms/android-36.0" ] && [ ! -e "$SDK_ROOT/platforms/android-36" ]; then
+            ln -s android-36.0 "$SDK_ROOT/platforms/android-36"
+            echo "Lien symbolique créé : platforms/android-36 -> android-36.0"
           fi
 
           echo "Platforms disponibles :"
