@@ -242,29 +242,32 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             _isBusy.value = true
-            runCatching {
-                val chName = channelId?.let { id -> project.channels.firstOrNull { it.id == id }?.name }
-                val label = when (mode) {
-                    ResamplerService.ResampleMode.SINGLE_CHANNEL -> "Bounce ${chName ?: "Canal"}"
-                    ResamplerService.ResampleMode.MASTER_BAR -> "Bounce Master 1 mes"
-                    ResamplerService.ResampleMode.MASTER_TWO_BARS -> "Bounce Master 2 mes"
-                    ResamplerService.ResampleMode.ACTIVE_LOOP -> "Bounce Boucle"
+            try {
+                runCatching {
+                    val chName = channelId?.let { id -> project.channels.firstOrNull { it.id == id }?.name }
+                    val label = when (mode) {
+                        ResamplerService.ResampleMode.SINGLE_CHANNEL -> "Bounce ${chName ?: "Canal"}"
+                        ResamplerService.ResampleMode.MASTER_BAR -> "Bounce Master 1 mes"
+                        ResamplerService.ResampleMode.MASTER_TWO_BARS -> "Bounce Master 2 mes"
+                        ResamplerService.ResampleMode.ACTIVE_LOOP -> "Bounce Boucle"
+                    }
+                    val buf = ResamplerService.resample(project, mode, channelId)
+                    repository.saveNewSample(
+                        name = label,
+                        buffer = buf,
+                        source = SampleSource.RESAMPLED,
+                        tags = listOf("Bounce")
+                    )
+                }.onSuccess { saved ->
+                    _samples.value = repository.loadIndex()
+                    selectSampleInternal(saved)
+                    _statusMessage.value = "Resamplé : ${saved.name} (${saved.durationMs} ms)"
+                }.onFailure { err ->
+                    _statusMessage.value = "Resampling échoué : ${err.message}"
                 }
-                val buf = ResamplerService.resample(project, mode, channelId)
-                repository.saveNewSample(
-                    name = label,
-                    buffer = buf,
-                    source = SampleSource.RESAMPLED,
-                    tags = listOf("Bounce")
-                )
-            }.onSuccess { saved ->
-                _samples.value = repository.loadIndex()
-                selectSampleInternal(saved)
-                _statusMessage.value = "Resamplé : ${saved.name} (${saved.durationMs} ms)"
-            }.onFailure { err ->
-                _statusMessage.value = "Resampling échoué : ${err.message}"
+            } finally {
+                _isBusy.value = false
             }
-            _isBusy.value = false
         }
     }
 
@@ -283,14 +286,17 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
         val cur = _activeBuffer.value ?: return
         viewModelScope.launch(Dispatchers.IO) {
             _isBusy.value = true
-            player.stop()
-            pushUndoSnapshot()
-            val next = transform(cur)
-            _activeBuffer.value = next
-            _waveformPeaks.value = SampleDspEditor.computeWaveformPeaks(next, 220)
-            recomputeSlices(next)
-            _statusMessage.value = transformName
-            _isBusy.value = false
+            try {
+                player.stop()
+                pushUndoSnapshot()
+                val next = transform(cur)
+                _activeBuffer.value = next
+                _waveformPeaks.value = SampleDspEditor.computeWaveformPeaks(next, 220)
+                recomputeSlices(next)
+                _statusMessage.value = transformName
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 
@@ -462,26 +468,29 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
         if (_isBusy.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isBusy.value = true
-            _statusMessage.value = "Téléchargement audio en cours…"
-            val result = RemoteSampleDownloader.downloadAndDecode(
-                context = getApplication(),
-                rawUrl = url,
-                customName = customName
-            )
-            result.onSuccess { (name, buffer) ->
-                val saved = repository.saveNewSample(
-                    name = name,
-                    buffer = buffer,
-                    source = SampleSource.IMPORTED,
-                    tags = listOf("Open")
+            try {
+                _statusMessage.value = "Téléchargement audio en cours…"
+                val result = RemoteSampleDownloader.downloadAndDecode(
+                    context = getApplication(),
+                    rawUrl = url,
+                    customName = customName
                 )
-                _samples.value = repository.loadIndex()
-                selectSampleInternal(saved)
-                _statusMessage.value = "Sample téléchargé : ${saved.name} (${saved.durationMs} ms)"
-            }.onFailure { err ->
-                _statusMessage.value = "Téléchargement échoué : ${err.message}"
+                result.onSuccess { (name, buffer) ->
+                    val saved = repository.saveNewSample(
+                        name = name,
+                        buffer = buffer,
+                        source = SampleSource.IMPORTED,
+                        tags = listOf("Open")
+                    )
+                    _samples.value = repository.loadIndex()
+                    selectSampleInternal(saved)
+                    _statusMessage.value = "Sample téléchargé : ${saved.name} (${saved.durationMs} ms)"
+                }.onFailure { err ->
+                    _statusMessage.value = "Téléchargement échoué : ${err.message}"
+                }
+            } finally {
+                _isBusy.value = false
             }
-            _isBusy.value = false
         }
     }
 }

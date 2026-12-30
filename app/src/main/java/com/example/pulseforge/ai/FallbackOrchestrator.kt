@@ -131,6 +131,7 @@ class FallbackOrchestrator(
         }
 
         fun log(msg: String) {
+            if (logs.size >= 80) logs.removeAt(0)
             logs.add(msg)
             onProgress(msg)
         }
@@ -255,7 +256,9 @@ class FallbackOrchestrator(
                         if (retryResp.statusCode in 200..299) {
                             val retryParsed = parser.parseProposal(retryResp.body, project, sourceLabel = "${prov.name} · $activeModel")
                             if (retryParsed.isSuccess) {
-                                log("Réponse corrigée acceptée de ${prov.name}.")
+                                prov = prov.copy(lastLatencyMs = retryResp.latencyMs, lastError = null)
+                                mutableProviders[idx] = prov
+                                log("Réponse corrigée acceptée de ${prov.name} (${retryResp.latencyMs} ms).")
                                 return FallbackAttemptResult(
                                     proposal = retryParsed.getOrThrow(),
                                     usedProviderId = prov.id,
@@ -264,7 +267,10 @@ class FallbackOrchestrator(
                                 )
                             }
                         }
-                        prov = prov.copy(lastError = "JSON invalide")
+                        prov = prov.copy(
+                            lastLatencyMs = retryResp.latencyMs.takeIf { it > 0L } ?: result.latencyMs,
+                            lastError = "JSON invalide"
+                        )
                         mutableProviders[idx] = prov
                     }
 

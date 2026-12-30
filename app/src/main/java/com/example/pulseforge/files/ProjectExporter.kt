@@ -644,38 +644,81 @@ object ProjectExporter {
         }
         sb.appendLine("""  <part-list><score-part id="P1"><part-name>PulseForge</part-name></score-part></part-list>""")
         sb.appendLine("""  <part id="P1">""")
-        sb.appendLine("""    <measure number="1">""")
-        sb.appendLine("""      <attributes>""")
-        sb.appendLine("""        <divisions>96</divisions>""")
-        sb.appendLine("""        <key><fifths>0</fifths></key>""")
-        sb.appendLine("""        <time><beats>${project.timeSignature.numerator}</beats><beat-type>${project.timeSignature.denominator}</beat-type></time>""")
-        sb.appendLine("""        <clef><sign>G</sign><line>2</line></clef>""")
-        sb.appendLine("""      </attributes>""")
-        if (metadata.includeMetadata) {
-            sb.appendLine("""      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>$bpmInt</per-minute></metronome></direction-type><sound tempo="$bpmInt"/></direction>""")
+        val ticksPerBeat = (PulseForgeProject.TICKS_PER_QUARTER * 4L / project.timeSignature.denominator.coerceAtLeast(1)).coerceAtLeast(24L)
+        val ticksPerMeasure = (ticksPerBeat * project.timeSignature.numerator.coerceAtLeast(1)).coerceAtLeast(96L)
+
+        fun durationType(durTicks: Long): String = when {
+            durTicks >= 384L -> "whole"
+            durTicks >= 192L -> "half"
+            durTicks >= 96L -> "quarter"
+            durTicks >= 48L -> "eighth"
+            else -> "16th"
         }
 
-        if (notes.isEmpty()) {
-            sb.appendLine("""      <note><rest/><duration>384</duration><type>whole</type></note>""")
+        val cappedNotes = notes.take(256)
+        val totalMeasures = if (cappedNotes.isEmpty()) {
+            1
         } else {
-            for (n in notes.take(256)) {
-                val pc = ((n.midiNote % 12) + 12) % 12
-                val octave = (n.midiNote / 12) - 1
-                val dur = n.durationTicks.coerceIn(24L, 384L)
-                val type = when {
-                    dur >= 384 -> "whole"
-                    dur >= 192 -> "half"
-                    dur >= 96 -> "quarter"
-                    dur >= 48 -> "eighth"
-                    else -> "16th"
-                }
-                sb.appendLine("""      <note>""")
-                sb.appendLine("""        <pitch><step>${stepNames[pc]}</step>${if (alterVals[pc] != 0) "<alter>${alterVals[pc]}</alter>" else ""}<octave>$octave</octave></pitch>""")
-                sb.appendLine("""        <duration>$dur</duration><type>$type</type>""")
-                sb.appendLine("""      </note>""")
-            }
+            val maxEndTick = cappedNotes.maxOf { it.startTick + it.durationTicks.coerceAtLeast(24L) }
+            (((maxEndTick - 1L).coerceAtLeast(0L) / ticksPerMeasure) + 1L).toInt().coerceIn(1, 64)
         }
-        sb.appendLine("""    </measure>""")
+
+        for (mIdx in 0 until totalMeasures) {
+            val measureNum = mIdx + 1
+            val measureStart = mIdx * ticksPerMeasure
+            val measureEnd = measureStart + ticksPerMeasure
+            sb.appendLine("""    <measure number="$measureNum">""")
+            if (mIdx == 0) {
+                sb.appendLine("""      <attributes>""")
+                sb.appendLine("""        <divisions>96</divisions>""")
+                sb.appendLine("""        <key><fifths>0</fifths></key>""")
+                sb.appendLine("""        <time><beats>${project.timeSignature.numerator}</beats><beat-type>${project.timeSignature.denominator}</beat-type></time>""")
+                sb.appendLine("""        <clef><sign>G</sign><line>2</line></clef>""")
+                sb.appendLine("""      </attributes>""")
+                if (metadata.includeMetadata) {
+                    sb.appendLine("""      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>$bpmInt</per-minute></metronome></direction-type><sound tempo="$bpmInt"/></direction>""")
+                }
+            }
+
+            val measureNotes = cappedNotes
+                .filter { it.startTick in measureStart until measureEnd }
+                .sortedWith(compareBy({ it.startTick }, { it.midiNote }))
+
+            if (measureNotes.isEmpty()) {
+                sb.appendLine("""      <note><rest/><duration>$ticksPerMeasure</duration><type>${durationType(ticksPerMeasure)}</type></note>""")
+            } else {
+                var cursor = measureStart
+                val groupedByTick = measureNotes.groupBy { it.startTick }.toSortedMap()
+                for ((tick, chordGroup) in groupedByTick) {
+                    if (tick > cursor) {
+                        val restDur = (tick - cursor).coerceAtMost(measureEnd - cursor)
+                        if (restDur > 0L) {
+                            sb.appendLine("""      <note><rest/><duration>$restDur</duration><type>${durationType(restDur)}</type></note>""")
+                        }
+                        cursor = tick
+                    }
+                    val remainingInMeasure = (measureEnd - tick).coerceAtLeast(24L)
+                    var groupAdvance = 0L
+                    chordGroup.forEachIndexed { noteIdx, n ->
+                        val pc = ((n.midiNote % 12) + 12) % 12
+                        val octave = (n.midiNote / 12) - 1
+                        val dur = n.durationTicks.coerceIn(24L, minOf(ticksPerMeasure, remainingInMeasure))
+                        if (dur > groupAdvance) groupAdvance = dur
+                        sb.appendLine("""      <note>""")
+                        if (noteIdx > 0) sb.appendLine("""        <chord/>""")
+                        sb.appendLine("""        <pitch><step>${stepNames[pc]}</step>${if (alterVals[pc] != 0) "<alter>${alterVals[pc]}</alter>" else ""}<octave>$octave</octave></pitch>""")
+                        sb.appendLine("""        <duration>$dur</duration><type>${durationType(dur)}</type>""")
+                        sb.appendLine("""      </note>""")
+                    }
+                    cursor = (tick + groupAdvance).coerceAtMost(measureEnd)
+                }
+                if (cursor < measureEnd) {
+                    val tailRest = measureEnd - cursor
+                    sb.appendLine("""      <note><rest/><duration>$tailRest</duration><type>${durationType(tailRest)}</type></note>""")
+                }
+            }
+            sb.appendLine("""    </measure>""")
+        }
         sb.appendLine("""  </part>""")
         sb.appendLine("""</score-partwise>""")
         return sb.toString()

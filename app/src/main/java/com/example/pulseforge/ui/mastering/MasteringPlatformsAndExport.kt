@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,9 +49,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pulseforge.files.ExportFolderManager
 import com.example.pulseforge.mastering.CodecPreviewResult
 import com.example.pulseforge.mastering.MasteringAnalysis
 import com.example.pulseforge.mastering.MasteringExportFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.example.pulseforge.mastering.MasteringTarget
 import com.example.pulseforge.mastering.MasteringVersionSnapshot
 import com.example.pulseforge.mastering.PlatformCheckRow
@@ -192,29 +197,75 @@ fun MasteringExportAndVersionsTab(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedFormat by remember { mutableStateOf(MasteringExportFormat.WAV_16) }
     var targetSr by remember { mutableIntStateOf(48000) }
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
     var pendingJsonBytes by remember { mutableStateOf<ByteArray?>(null) }
     var pendingPdfBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
+    val savedFolder = remember { ExportFolderManager.loadFolder(context) }
+
+    fun writeUriAsync(uri: android.net.Uri, bytes: ByteArray, label: String) {
+        scope.launch(Dispatchers.IO) {
+            val res = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                } ?: error("Flux de sortie indisponible")
+            }
+            withContext(Dispatchers.Main) {
+                exportStatus = res.fold(
+                    onSuccess = { "$label enregistré (${(bytes.size / 1024).coerceAtLeast(1)} Ko)." },
+                    onFailure = { "Échec écriture $label : ${it.message}" }
+                )
+            }
+        }
+    }
+
+    fun writeToFolderOrLaunch(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        label: String,
+        fallback: () -> Unit
+    ) {
+        val folder = ExportFolderManager.loadFolder(context)
+        if (folder != null) {
+            scope.launch(Dispatchers.IO) {
+                val res = ExportFolderManager.writeFileToFolder(
+                    context = context,
+                    treeUri = folder.treeUri,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    bytes = bytes
+                )
+                withContext(Dispatchers.Main) {
+                    res.onSuccess {
+                        exportStatus = "$label enregistré → ${folder.displayName} (${(bytes.size / 1024).coerceAtLeast(1)} Ko)"
+                    }.onFailure {
+                        fallback()
+                    }
+                }
+            }
+        } else {
+            fallback()
+        }
+    }
 
     val saveJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         val b = pendingJsonBytes
         pendingJsonBytes = null
-        if (uri != null && b != null) {
-            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(b) } }
-        }
+        if (uri != null && b != null) writeUriAsync(uri, b, "Rapport JSON")
     }
     val savePdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
         val b = pendingPdfBytes
         pendingPdfBytes = null
-        if (uri != null && b != null) {
-            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(b) } }
-        }
+        if (uri != null && b != null) writeUriAsync(uri, b, "Rapport PDF")
     }
 
     val saveDocLauncher = rememberLauncherForActivityResult(
@@ -222,11 +273,7 @@ fun MasteringExportAndVersionsTab(
     ) { uri ->
         val bytes = pendingBytes
         pendingBytes = null
-        if (uri != null && bytes != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-            }
-        }
+        if (uri != null && bytes != null) writeUriAsync(uri, bytes, selectedFormat.label)
     }
 
     Column(
@@ -311,9 +358,17 @@ fun MasteringExportAndVersionsTab(
                 }
                 Button(
                     onClick = {
+                        val fileName = "pulseforge_master_${targetSr}.${selectedFormat.extension}"
                         onExportSingle(selectedFormat, targetSr) { bytes ->
-                            pendingBytes = bytes
-                            saveDocLauncher.launch("pulseforge_master_${targetSr}.${selectedFormat.extension}")
+                            writeToFolderOrLaunch(
+                                fileName = fileName,
+                                mimeType = selectedFormat.mimeType,
+                                bytes = bytes,
+                                label = selectedFormat.label
+                            ) {
+                                pendingBytes = bytes
+                                saveDocLauncher.launch(fileName)
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = VoidBlack),
@@ -323,6 +378,26 @@ fun MasteringExportAndVersionsTab(
                     Spacer(Modifier.width(4.dp))
                     Text("Exporter", fontWeight = FontWeight.Bold)
                 }
+            }
+
+            if (savedFolder != null) {
+                Text(
+                    text = "Dossier d'exportation actif : ${savedFolder.displayName}",
+                    color = NeonMint,
+                    fontSize = 10.sp,
+                    fontFamily = JetBrainsMonoFontFamily
+                )
+            }
+
+            exportStatus?.let { msg ->
+                val isErr = msg.startsWith("Échec")
+                Text(
+                    text = msg,
+                    color = if (isErr) NeonCoral else NeonMint,
+                    fontSize = 10.sp,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    modifier = Modifier.testTag("mastering_export_status")
+                )
             }
 
             codecPreview?.let { cp ->
@@ -340,8 +415,16 @@ fun MasteringExportAndVersionsTab(
                         OutlinedButton(
                             onClick = {
                                 val text = onBuildJsonReport() ?: return@OutlinedButton
-                                pendingJsonBytes = text.toByteArray(Charsets.UTF_8)
-                                saveJsonLauncher.launch("pulseforge_mastering_report.json")
+                                val jsonBytes = text.toByteArray(Charsets.UTF_8)
+                                writeToFolderOrLaunch(
+                                    fileName = "pulseforge_mastering_report.json",
+                                    mimeType = "application/json",
+                                    bytes = jsonBytes,
+                                    label = "Rapport JSON"
+                                ) {
+                                    pendingJsonBytes = jsonBytes
+                                    saveJsonLauncher.launch("pulseforge_mastering_report.json")
+                                }
                             },
                             modifier = Modifier.weight(1f).height(48.dp).testTag("mastering_report_json_btn")
                         ) {
@@ -352,8 +435,15 @@ fun MasteringExportAndVersionsTab(
                         OutlinedButton(
                             onClick = {
                                 val pdf = onBuildPdfReport() ?: return@OutlinedButton
-                                pendingPdfBytes = pdf
-                                savePdfLauncher.launch("pulseforge_mastering_report.pdf")
+                                writeToFolderOrLaunch(
+                                    fileName = "pulseforge_mastering_report.pdf",
+                                    mimeType = "application/pdf",
+                                    bytes = pdf,
+                                    label = "Rapport PDF"
+                                ) {
+                                    pendingPdfBytes = pdf
+                                    savePdfLauncher.launch("pulseforge_mastering_report.pdf")
+                                }
                             },
                             modifier = Modifier.weight(1f).height(48.dp).testTag("mastering_report_pdf_btn")
                         ) {

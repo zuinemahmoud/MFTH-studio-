@@ -323,7 +323,7 @@ class Phase3And7HardeningTest {
         assertTrue(xml.contains("d&apos;Été"))
         assertTrue(xml.contains("<creator type=\"composer\">DJ &quot;Test&quot; &amp; Co</creator>"))
         assertTrue(xml.contains("<sound tempo=\"124\"/>"))
-        val noteCount = Regex("<note>").findAll(xml).count()
+        val noteCount = Regex("<pitch>").findAll(xml).count()
         assertEquals("All 45 notes should be exported (no silent 32-note truncation)", 45, noteCount)
 
         val manifestRaw = ProjectExporter.buildExportMetadataManifest(withNotes, ExportFormat.WAV_24, bars = 4, metadata = meta)

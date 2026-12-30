@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,7 @@ internal fun VerticalVuMeter(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
+    val currentPeak by rememberUpdatedState(peak)
     var heldPeak by remember { mutableFloatStateOf(0f) }
     var lastPeakMs by remember { mutableLongStateOf(0L) }
 
@@ -82,7 +84,7 @@ internal fun VerticalVuMeter(
         while (heldPeak > 0.01f) {
             delay(50L)
             val now = System.currentTimeMillis()
-            val next = MeterPeakHold.step(MeterPeakHoldState(heldPeak, lastPeakMs), peak, now)
+            val next = MeterPeakHold.step(MeterPeakHoldState(heldPeak, lastPeakMs), currentPeak, now)
             heldPeak = next.heldPeak
             lastPeakMs = next.lastPeakTimeMs
         }
