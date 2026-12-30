@@ -1,11 +1,17 @@
-name: Android CI (Build & Test)
+name: Android CI (Test, Build & Release)
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag de release personnalisé (ex: v1.0.1). Vide = auto v1.0.<run_number>"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -15,10 +21,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-debug:
-    name: Tests unitaires & APK Debug
+  build-release:
+    name: Tests unitaires & Build Release (APK + AAB)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
+    outputs:
+      signing_mode: ${{ steps.release_signing.outputs.signing_mode }}
+      release_tag: ${{ steps.release_meta.outputs.release_tag }}
+      apk_sha256: ${{ steps.release_meta.outputs.apk_sha256 }}
+      aab_sha256: ${{ steps.release_meta.outputs.aab_sha256 }}
 
     steps:
       - name: Récupérer le dépôt
@@ -44,8 +55,6 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-          # Localiser sdkmanager préinstallé sur ubuntu-latest (évite android-actions/setup-android@v3
-          # qui échoue avec Node.js 20, cmdline-tools 404 et l'ancien paquet 'tools').
           find_sdkmanager() {
             if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
               echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
@@ -76,7 +85,6 @@ jobs:
             SDKMANAGER="$UPDATED_SDKMANAGER"
           fi
 
-          # Installer platform-tools, build-tools 36.0.0 et platforms;android-36
           { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools"
 
           if [ ! -d "$SDK_ROOT/platforms/android-36.0" ] && [ ! -d "$SDK_ROOT/platforms/android-36" ]; then
@@ -90,13 +98,10 @@ jobs:
               || { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK_ROOT" "build-tools;35.0.0"
           fi
 
-          # Corriger l'écart de nommage android-36 vs android-36.0
           if [ -d "$SDK_ROOT/platforms/android-36" ] && [ ! -e "$SDK_ROOT/platforms/android-36.0" ]; then
             ln -s android-36 "$SDK_ROOT/platforms/android-36.0"
-            echo "Lien symbolique créé : platforms/android-36.0 -> android-36"
           elif [ -d "$SDK_ROOT/platforms/android-36.0" ] && [ ! -e "$SDK_ROOT/platforms/android-36" ]; then
             ln -s android-36.0 "$SDK_ROOT/platforms/android-36"
-            echo "Lien symbolique créé : platforms/android-36 -> android-36.0"
           fi
 
           echo "Platforms disponibles :"
@@ -104,7 +109,7 @@ jobs:
           echo "Build-Tools disponibles :"
           ls -1 "$SDK_ROOT/build-tools"
 
-      - name: Restaurer debug.keystore pour debugConfig
+      - name: Restaurer debug.keystore pour debugConfig et tests
         shell: bash
         run: |
           set -euo pipefail
@@ -133,6 +138,45 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Configurer la signature Release (Secrets ou clé CI éphémère)
+        id: release_signing
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KS_PATH="$RUNNER_TEMP/my-upload-key.jks"
+
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KS_PATH"
+            keytool -list -keystore "$KS_PATH" -storepass "$SECRET_STORE_PASSWORD" -alias upload >/dev/null
+            echo "KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "signing_mode=secret" >> "$GITHUB_OUTPUT"
+            echo "Signature Release configurée depuis les Secrets GitHub (alias: upload)."
+          else
+            echo "::warning::Secrets RELEASE_KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD absents — génération d'une clé CI éphémère (alias: upload) pour produire un APK/AAB Release installable."
+            TEMP_PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::$TEMP_PASS"
+            rm -f "$KS_PATH"
+            keytool -genkeypair -noprompt \
+              -keystore "$KS_PATH" \
+              -storepass "$TEMP_PASS" \
+              -alias upload \
+              -keypass "$TEMP_PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -dname "CN=PulseForge CI Release,O=PulseForge,C=FR"
+            echo "KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$TEMP_PASS" >> "$GITHUB_ENV"
+            echo "signing_mode=ephemeral" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Préparer Gradle Wrapper
         shell: bash
         run: |
@@ -148,18 +192,40 @@ jobs:
         with:
           cache-provider: basic
 
-      - name: Exécuter les tests unitaires et compiler l'APK Debug
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+      - name: Exécuter les tests unitaires et compiler la Release (APK + AAB)
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
 
-      - name: Résumé du build
+      - name: Vérifier les livrables et générer le résumé
+        id: release_meta
         if: success()
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          SIGNING_MODE: ${{ steps.release_signing.outputs.signing_mode }}
         run: |
           set -euo pipefail
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
           test -f "$APK_PATH"
+          test -f "$AAB_PATH"
+
           APK_SIZE="$(du -h "$APK_PATH" | cut -f1)"
+          AAB_SIZE="$(du -h "$AAB_PATH" | cut -f1)"
           APK_SHA256="$(sha256sum "$APK_PATH" | awk '{print $1}')"
+          AAB_SHA256="$(sha256sum "$AAB_PATH" | awk '{print $1}')"
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${INPUT_TAG}" ]; then
+            RELEASE_TAG="${INPUT_TAG}"
+          else
+            RELEASE_TAG="v1.0.${GITHUB_RUN_NUMBER}"
+          fi
+
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "aab_sha256=$AAB_SHA256" >> "$GITHUB_OUTPUT"
+
           TEST_SUMMARY="$(python3 - <<'PY' || echo 'exécutés avec succès'
           import glob, xml.etree.ElementTree as ET
           files = glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml')
@@ -169,20 +235,33 @@ jobs:
           print(f'{tests} tests exécutés ({failures} échecs, {errors} erreurs, {len(files)} suites)')
           PY
           )"
+
           {
-            echo "## PulseForge Debug APK prêt"
-            echo "- **Fichier :** \`app-debug.apk\` (**$APK_SIZE**)"
-            echo "- **SHA-256 :** \`$APK_SHA256\`"
-            echo "- **Téléchargement direct :** ouvrez la section **Artifacts** ci-dessous et cliquez sur **app-debug.apk** (fichier brut non zippé)."
+            echo "## PulseForge Release prête ($RELEASE_TAG)"
+            echo "- **APK Release :** \`app-release.apk\` (**$APK_SIZE**)"
+            echo "  - SHA-256 : \`$APK_SHA256\`"
+            echo "- **AAB Release (Google Play) :** \`app-release.aab\` (**$AAB_SIZE**)"
+            echo "  - SHA-256 : \`$AAB_SHA256\`"
             echo "- **Tests unitaires :** $TEST_SUMMARY"
+            if [ "$SIGNING_MODE" = "secret" ]; then
+              echo "- **Signature :** Clé permanente depuis les Secrets GitHub (\`upload\`)."
+            else
+              echo "- **Signature :** Clé CI éphémère (\`upload\`). Pour une signature permanente Google Play, ajoutez les 3 Secrets GitHub : \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publier l'APK Debug (téléchargement direct)
+      - name: Publier app-release.apk (téléchargement direct)
         uses: actions/upload-artifact@v7
         with:
-          # Note: avec archive: false sur un fichier unique, actions/upload-artifact@v7
-          # ignore `name:` et publie l'artefact sous son nom de fichier exact (app-debug.apk).
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publier app-release.aab (téléchargement direct)
+        uses: actions/upload-artifact@v7
+        with:
+          path: app/build/outputs/bundle/release/app-release.aab
           archive: false
           if-no-files-found: error
           retention-days: 30
@@ -195,3 +274,52 @@ jobs:
           path: app/build/reports/tests/testDebugUnitTest/
           if-no-files-found: ignore
           retention-days: 7
+
+  publish-release:
+    name: Publier la GitHub Release
+    needs: build-release
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+
+    steps:
+      - name: Télécharger app-release.apk
+        uses: actions/download-artifact@v8
+        with:
+          name: app-release.apk
+          path: release-assets
+
+      - name: Télécharger app-release.aab
+        uses: actions/download-artifact@v8
+        with:
+          name: app-release.aab
+          path: release-assets
+
+      - name: Vérifier les fichiers Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -lh release-assets/
+          test -f release-assets/app-release.apk
+          test -f release-assets/app-release.aab
+
+      - name: Créer / mettre à jour la GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.build-release.outputs.release_tag }}
+          target_commitish: ${{ github.sha }}
+          name: "PulseForge ${{ needs.build-release.outputs.release_tag }}"
+          generate_release_notes: true
+          files: |
+            release-assets/app-release.apk
+            release-assets/app-release.aab
+          fail_on_unmatched_files: true
+          body: |
+            ### Artefacts Release
+            - **APK :** `app-release.apk` — SHA-256 : `${{ needs.build-release.outputs.apk_sha256 }}`
+            - **AAB (Google Play) :** `app-release.aab` — SHA-256 : `${{ needs.build-release.outputs.aab_sha256 }}`
+            - **Mode de signature :** `${{ needs.build-release.outputs.signing_mode }}`
+
+            > Si le mode de signature est `ephemeral`, ajoutez les secrets `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD` et `KEY_PASSWORD` (alias `upload`) dans **Settings → Secrets and variables → Actions** pour signer avec votre clé permanente Play Store.
