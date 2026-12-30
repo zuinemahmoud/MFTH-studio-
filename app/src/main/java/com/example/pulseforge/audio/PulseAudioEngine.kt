@@ -1091,5 +1091,118 @@ class PulseAudioEngine(
                 framesDone += n
             }
         }
+
+        /**
+         * Continuous offline renderer for multi-pattern Song Mode arrangements.
+         * Keeps a single voice pool, limiter, and mixer FX bus alive across section
+         * boundaries so reverb/delay tails carry naturally between patterns.
+         */
+        fun renderOfflineSong(
+            project: PulseForgeProject,
+            sampleRate: Int = 48000,
+            blockSize: Int = 256
+        ): FloatArray {
+            val totalFrames = com.example.pulseforge.sequencer.SongRenderPlan.totalSongFrames(project, sampleRate)
+            val out = FloatArray(totalFrames * 2)
+            renderOfflineSongStreaming(
+                project = project,
+                sampleRate = sampleRate,
+                blockSize = blockSize,
+                onBlock = { block, n, framesDone, _ ->
+                    val dstStart = (framesDone - n) * 2
+                    val copyLen = minOf(n * 2, out.size - dstStart)
+                    if (copyLen > 0) {
+                        System.arraycopy(block, 0, out, dstStart, copyLen)
+                    }
+                }
+            )
+            return out
+        }
+
+        fun renderOfflineSongStreaming(
+            project: PulseForgeProject,
+            sampleRate: Int = 48000,
+            blockSize: Int = 2048,
+            isCancelled: () -> Boolean = { false },
+            onBlock: (interleavedStereo: FloatArray, frameCount: Int, framesDone: Int, totalFrames: Int) -> Unit
+        ) {
+            val safeBlock = blockSize.coerceIn(64, 4096)
+            val block = FloatArray(safeBlock * 2)
+            val sections = project.resolvedSongPatterns()
+            val totalFrames = com.example.pulseforge.sequencer.SongRenderPlan.totalSongFrames(project, sampleRate)
+            val tailFrames = com.example.pulseforge.sequencer.SongRenderPlan.tailFrameCount(project, sampleRate)
+
+            val voices = DrumVoicePool(maxVoices = 32, sampleRate = sampleRate.toFloat())
+            val limiter = MasterLimiter(sampleRate = sampleRate.toFloat())
+            val mixerRuntime = MixerRuntime(sampleRate = sampleRate.toFloat(), maxBlockFrames = safeBlock)
+
+            var framesDone = 0
+            var seed = 0x51F7D29B
+            for (section in sections) {
+                if (isCancelled() || framesDone >= totalFrames) break
+                val sectionProj = project.copy(activePatternId = section.id)
+                val snapshot = PatternSnapshot.fromProject(sectionProj)
+                val clock = SampleClock(
+                    sampleRate = sampleRate.toDouble(),
+                    bpm = project.bpm.toDouble(),
+                    swing = project.swing,
+                    stepCount = snapshot.stepCount
+                )
+                val sectionFrames = com.example.pulseforge.sequencer.SongRenderPlan
+                    .sectionFrameCount(snapshot.stepCount, project.bpm, sampleRate)
+                var sectionDone = 0
+                while (sectionDone < sectionFrames && framesDone < totalFrames && !isCancelled()) {
+                    val n = minOf(safeBlock, minOf(sectionFrames - sectionDone, totalFrames - framesDone))
+                    seed = renderBlock(
+                        outStereo = block,
+                        frameCount = n,
+                        snapshot = snapshot,
+                        clock = clock,
+                        voices = voices,
+                        limiter = limiter,
+                        playing = true,
+                        metronomeEnabled = project.metronomeEnabled,
+                        masterVolume = project.masterVolume,
+                        probSeedIn = seed,
+                        mixerRuntime = mixerRuntime
+                    )
+                    framesDone += n
+                    sectionDone += n
+                    onBlock(block, n, framesDone, totalFrames)
+                }
+            }
+
+            // Render reverb/delay tail silently without triggering new steps
+            val tailRemaining = minOf(tailFrames, totalFrames - framesDone)
+            if (tailRemaining > 0 && !isCancelled()) {
+                val lastSnapshot = PatternSnapshot.fromProject(project.copy(activePatternId = sections.last().id))
+                val tailClock = SampleClock(
+                    sampleRate = sampleRate.toDouble(),
+                    bpm = project.bpm.toDouble(),
+                    swing = project.swing,
+                    stepCount = lastSnapshot.stepCount
+                )
+                var tailDone = 0
+                while (tailDone < tailRemaining && !isCancelled()) {
+                    val n = minOf(safeBlock, tailRemaining - tailDone)
+                    seed = renderBlock(
+                        outStereo = block,
+                        frameCount = n,
+                        snapshot = lastSnapshot,
+                        clock = tailClock,
+                        voices = voices,
+                        limiter = limiter,
+                        playing = false,
+                        metronomeEnabled = false,
+                        masterVolume = project.masterVolume,
+                        probSeedIn = seed,
+                        mixerRuntime = mixerRuntime
+                    )
+                    framesDone += n
+                    tailDone += n
+                    onBlock(block, n, framesDone, totalFrames)
+                }
+            }
+        }
     }
 }

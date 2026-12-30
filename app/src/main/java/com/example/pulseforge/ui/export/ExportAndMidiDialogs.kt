@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -62,6 +63,7 @@ import com.example.pulseforge.audio.MidiCcMapping
 import com.example.pulseforge.audio.MidiDeviceSummary
 import com.example.pulseforge.audio.MidiMappingCodec
 import com.example.pulseforge.audio.MidiTarget
+import com.example.pulseforge.files.ExportFolderManager
 import com.example.pulseforge.files.ExportFormat
 import com.example.pulseforge.files.ExportMetadata
 import com.example.pulseforge.files.ProjectExporter
@@ -91,12 +93,18 @@ fun ExportDialog(
     var isExporting by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var activeExportJob by remember { mutableStateOf<Job?>(null) }
+    var savedFolder by remember { mutableStateOf(ExportFolderManager.loadFolder(context)) }
 
-    val estDuration = remember(project.bpm, project.masterFx.reverbEnabled, project.masterFx.delayEnabled, exportBars) {
-        ProjectExporter.estimateDurationSeconds(project, exportBars)
+    val hasSongArrangement = project.songArrangement.isNotEmpty()
+    var renderSong by remember(hasSongArrangement, project.playbackScope) {
+        mutableStateOf(hasSongArrangement && project.playbackScope == com.example.pulseforge.model.PlaybackScope.SONG)
     }
-    val estBytes = remember(project, selectedFormat, exportBars) {
-        ProjectExporter.estimateBytes(project, selectedFormat, exportBars)
+
+    val estDuration = remember(project, exportBars, renderSong) {
+        ProjectExporter.estimateDurationSeconds(project, exportBars, renderSong = renderSong)
+    }
+    val estBytes = remember(project, selectedFormat, exportBars, renderSong) {
+        ProjectExporter.estimateBytes(project, selectedFormat, exportBars, renderSong = renderSong)
     }
     val estSizeLabel = remember(estBytes) {
         if (estBytes >= 1024L * 1024L) {
@@ -119,7 +127,14 @@ fun ExportDialog(
             val meta = ExportMetadata(artist = artistName, includeMetadata = includeMetadata)
             activeExportJob = scope.launch(Dispatchers.IO) {
                 try {
-                    val res = ProjectExporter.exportToBytes(context, project, selectedFormat, exportBars, meta)
+                    val res = ProjectExporter.exportToBytes(
+                        context = context,
+                        project = project,
+                        format = selectedFormat,
+                        bars = exportBars,
+                        metadata = meta,
+                        renderSong = renderSong
+                    )
                     ensureActive()
                     val finalMsg = res.fold(
                         onSuccess = { bytes ->
@@ -148,13 +163,77 @@ fun ExportDialog(
         }
     }
 
+    // Persistent SAF export folder picker (zero storage permissions)
+    val folderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            val saved = ExportFolderManager.saveFolder(context, treeUri)
+            savedFolder = saved
+            statusText = "Dossier d'export enregistré : ${saved.displayName}"
+        }
+    }
+
+    fun exportToTargetFolder(folder: ExportFolderManager.SavedExportFolder) {
+        isExporting = true
+        statusText = "Export ${selectedFormat.label} vers ${folder.displayName}…"
+        val meta = ExportMetadata(artist = artistName, includeMetadata = includeMetadata)
+        val fileName = "${safeBaseName}.${selectedFormat.extension}"
+        activeExportJob = scope.launch(Dispatchers.IO) {
+            try {
+                val res = ProjectExporter.exportToBytes(
+                    context = context,
+                    project = project,
+                    format = selectedFormat,
+                    bars = exportBars,
+                    metadata = meta,
+                    renderSong = renderSong
+                )
+                ensureActive()
+                val finalMsg = res.fold(
+                    onSuccess = { bytes ->
+                        ExportFolderManager.writeFileToFolder(
+                            context = context,
+                            treeUri = folder.treeUri,
+                            fileName = fileName,
+                            mimeType = selectedFormat.mimeType,
+                            bytes = bytes
+                        ).fold(
+                            onSuccess = { "Export réussi : $fileName (${bytes.size / 1024} Ko) → ${folder.displayName}" },
+                            onFailure = { "Écriture dans le dossier impossible : ${it.message}" }
+                        )
+                    },
+                    onFailure = { "Export échoué : ${it.message}" }
+                )
+                withContext(Dispatchers.Main) {
+                    statusText = finalMsg
+                }
+            } catch (_: CancellationException) {
+                withContext(Dispatchers.Main) {
+                    statusText = "Export annulé."
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    isExporting = false
+                    activeExportJob = null
+                }
+            }
+        }
+    }
+
     // Companion JSON metadata manifest launcher
     val manifestLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
             val meta = ExportMetadata(artist = artistName, includeMetadata = includeMetadata)
-            val jsonText = ProjectExporter.buildExportMetadataManifest(project, selectedFormat, exportBars, meta)
+            val jsonText = ProjectExporter.buildExportMetadataManifest(
+                project = project,
+                format = selectedFormat,
+                bars = exportBars,
+                metadata = meta,
+                renderSong = renderSong
+            )
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(jsonText.toByteArray(Charsets.UTF_8)) }
                     ?: error("Flux de sortie indisponible")
@@ -236,34 +315,73 @@ fun ExportDialog(
 
                     val optionsColumn: @Composable () -> Unit = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // Length selector
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Longueur :", style = MaterialTheme.typography.labelMedium.copy(color = palette.textSecondary))
-                                listOf(1, 2, 4, 8).forEach { bars ->
-                                    val sel = exportBars == bars
-                                    Box(
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .height(48.dp)
-                                            .padding(vertical = 6.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (sel) palette.secondary.copy(alpha = 0.22f) else palette.surface)
-                                            .border(1.dp, if (sel) palette.secondary else palette.borderSubtle, RoundedCornerShape(6.dp))
-                                            .clickable(enabled = !isExporting) { exportBars = bars }
-                                            .padding(horizontal = 10.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            "$bars m.",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                color = if (sel) palette.secondary else palette.textSecondary,
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.Bold
+                            if (hasSongArrangement) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("Portée :", style = MaterialTheme.typography.labelMedium.copy(color = palette.textSecondary))
+                                    listOf(
+                                        false to "Pattern actif",
+                                        true to "Song (${project.songArrangement.size}s · ${project.totalSongBars()}m)"
+                                    ).forEach { (isSongOpt, label) ->
+                                        val sel = renderSong == isSongOpt
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .height(48.dp)
+                                                .padding(vertical = 6.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (sel) palette.primary.copy(alpha = 0.22f) else palette.surface)
+                                                .border(1.dp, if (sel) palette.primary else palette.borderSubtle, RoundedCornerShape(6.dp))
+                                                .clickable(enabled = !isExporting) { renderSong = isSongOpt }
+                                                .padding(horizontal = 10.dp)
+                                                .testTag(if (isSongOpt) "export_scope_song" else "export_scope_pattern"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = if (sel) palette.primary else palette.textSecondary,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             )
-                                        )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Length selector (used when exporting active pattern)
+                            if (!renderSong) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text("Longueur :", style = MaterialTheme.typography.labelMedium.copy(color = palette.textSecondary))
+                                    listOf(1, 2, 4, 8).forEach { bars ->
+                                        val sel = exportBars == bars
+                                        Box(
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .height(48.dp)
+                                                .padding(vertical = 6.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (sel) palette.secondary.copy(alpha = 0.22f) else palette.surface)
+                                                .border(1.dp, if (sel) palette.secondary else palette.borderSubtle, RoundedCornerShape(6.dp))
+                                                .clickable(enabled = !isExporting) { exportBars = bars }
+                                                .padding(horizontal = 10.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                "$bars m.",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    color = if (sel) palette.secondary else palette.textSecondary,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -333,7 +451,37 @@ fun ExportDialog(
 
                                 OutlinedButton(
                                     enabled = !isExporting,
-                                    onClick = { manifestLauncher.launch("${safeBaseName}_meta.json") },
+                                    onClick = {
+                                        val meta = ExportMetadata(artist = artistName, includeMetadata = includeMetadata)
+                                        val folder = savedFolder
+                                        if (folder != null) {
+                                            val jsonBytes = ProjectExporter.buildExportMetadataManifest(
+                                                project = project,
+                                                format = selectedFormat,
+                                                bars = exportBars,
+                                                metadata = meta,
+                                                renderSong = renderSong
+                                            ).toByteArray(Charsets.UTF_8)
+                                            scope.launch(Dispatchers.IO) {
+                                                val res = ExportFolderManager.writeFileToFolder(
+                                                    context = context,
+                                                    treeUri = folder.treeUri,
+                                                    fileName = "${safeBaseName}_meta.json",
+                                                    mimeType = "application/json",
+                                                    bytes = jsonBytes
+                                                )
+                                                withContext(Dispatchers.Main) {
+                                                    res.onSuccess {
+                                                        statusText = "Fiche JSON enregistrée → ${folder.displayName}"
+                                                    }.onFailure {
+                                                        manifestLauncher.launch("${safeBaseName}_meta.json")
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            manifestLauncher.launch("${safeBaseName}_meta.json")
+                                        }
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
@@ -342,6 +490,102 @@ fun ExportDialog(
                                     Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.primary)
                                     Spacer(Modifier.width(6.dp))
                                     Text("Exporter fiche JSON (.meta.json)", color = palette.primary, fontSize = 12.sp)
+                                }
+                            }
+
+                            // Persistent SAF export folder card
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.surface)
+                                    .border(
+                                        1.dp,
+                                        if (savedFolder != null) palette.positive.copy(alpha = 0.6f) else palette.borderSubtle,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "Dossier d'exportation",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        )
+                                        Text(
+                                            text = savedFolder?.displayName ?: "Aucun (choix manuel à chaque export)",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = if (savedFolder != null) palette.positive else palette.textMuted,
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 10.sp
+                                            ),
+                                            modifier = Modifier.testTag("export_folder_label")
+                                        )
+                                    }
+                                    if (savedFolder != null) {
+                                        IconButton(
+                                            enabled = !isExporting,
+                                            onClick = {
+                                                ExportFolderManager.clearFolder(context)
+                                                savedFolder = null
+                                                statusText = "Dossier d'export réinitialisé."
+                                            },
+                                            modifier = Modifier.testTag("export_clear_folder_button")
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = "Retirer le dossier d'export",
+                                                tint = palette.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        enabled = !isExporting,
+                                        onClick = { folderLauncher.launch(savedFolder?.treeUri) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("export_pick_folder_button")
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.FolderOpen,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = palette.secondary
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (savedFolder != null) "Changer dossier" else "Choisir dossier",
+                                            color = palette.secondary,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    if (savedFolder != null) {
+                                        OutlinedButton(
+                                            enabled = !isExporting,
+                                            onClick = {
+                                                saveLauncher.launch("${safeBaseName}.${selectedFormat.extension}")
+                                            },
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .testTag("export_pick_file_fallback_button")
+                                        ) {
+                                            Text("Autre…", color = palette.textSecondary, fontSize = 12.sp)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -441,12 +685,33 @@ fun ExportDialog(
                                     val meta = ExportMetadata(artist = artistName, includeMetadata = includeMetadata)
                                     activeExportJob = scope.launch(Dispatchers.IO) {
                                         try {
-                                            val res = ProjectExporter.exportStems(context, project, exportBars, meta)
-                                            withContext(Dispatchers.Main) {
-                                                statusText = res.fold(
+                                            val folder = savedFolder
+                                            val finalMsg = if (folder != null) {
+                                                ProjectExporter.exportStemsToFolder(
+                                                    context = context,
+                                                    project = project,
+                                                    treeUri = folder.treeUri,
+                                                    bars = exportBars,
+                                                    metadata = meta,
+                                                    renderSong = renderSong
+                                                ).fold(
+                                                    onSuccess = { uris -> "${uris.size} stems WAV enregistrés → ${folder.displayName}" },
+                                                    onFailure = { "Stems échoués : ${it.message}" }
+                                                )
+                                            } else {
+                                                ProjectExporter.exportStems(
+                                                    context = context,
+                                                    project = project,
+                                                    bars = exportBars,
+                                                    metadata = meta,
+                                                    renderSong = renderSong
+                                                ).fold(
                                                     onSuccess = { files -> "${files.size} stems WAV générés dans files/exports/" },
                                                     onFailure = { "Stems échoués : ${it.message}" }
                                                 )
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                statusText = finalMsg
                                             }
                                         } catch (_: CancellationException) {
                                             withContext(Dispatchers.Main) { statusText = "Export stems annulé." }
@@ -467,7 +732,12 @@ fun ExportDialog(
                         Button(
                             enabled = !isExporting,
                             onClick = {
-                                saveLauncher.launch("${safeBaseName}.${selectedFormat.extension}")
+                                val folder = savedFolder
+                                if (folder != null) {
+                                    exportToTargetFolder(folder)
+                                } else {
+                                    saveLauncher.launch("${safeBaseName}.${selectedFormat.extension}")
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = palette.primary,
@@ -480,7 +750,10 @@ fun ExportDialog(
                         ) {
                             Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Exporter ${selectedFormat.extension.uppercase()}", fontWeight = FontWeight.Bold)
+                            Text(
+                                if (savedFolder != null) "Enregistrer ${selectedFormat.extension.uppercase()}" else "Exporter ${selectedFormat.extension.uppercase()}",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }

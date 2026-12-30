@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.audio.SampleClock
+import com.example.pulseforge.model.PlaybackScope
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalStudioPalette
 import kotlin.math.roundToInt
@@ -80,6 +81,9 @@ fun TransportBar(
     onOpenProject: () -> Unit,
     onRecordInfoClick: () -> Unit,
     onOpenQuickAccess: () -> Unit = {},
+    playbackScope: PlaybackScope = PlaybackScope.PATTERN,
+    songSectionCount: Int = 1,
+    onTogglePlaybackScope: () -> Unit = {},
     compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -247,6 +251,46 @@ fun TransportBar(
                             tint = if (metronomeEnabled) palette.primary else palette.textSecondary,
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .height(48.dp)
+                            .padding(4.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                if (playbackScope == PlaybackScope.SONG) palette.secondary.copy(alpha = 0.22f)
+                                else palette.surface
+                            )
+                            .border(
+                                1.dp,
+                                if (playbackScope == PlaybackScope.SONG) palette.secondary else palette.borderSubtle,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable(onClick = onTogglePlaybackScope)
+                            .padding(horizontal = 8.dp)
+                            .testTag("playback_scope_toggle"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (playbackScope == PlaybackScope.SONG) "SONG" else "PAT",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = if (playbackScope == PlaybackScope.SONG) palette.secondary else palette.textPrimary,
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp
+                                )
+                            )
+                            Text(
+                                text = if (playbackScope == PlaybackScope.SONG) "${songSectionCount}s" else "1p",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    color = palette.textMuted,
+                                    fontSize = 8.sp
+                                )
+                            )
+                        }
                     }
                 }
 

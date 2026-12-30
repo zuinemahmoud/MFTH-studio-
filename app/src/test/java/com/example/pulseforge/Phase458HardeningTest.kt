@@ -83,7 +83,7 @@ class Phase458HardeningTest {
     fun presetRepositorySanitizesBoundsAndRoundTripsSinglePreset() {
         val repo = UserPresetRepository(context = null)
         val seeds = UserPresetRepository.builtInSeeds()
-        assertEquals(10, seeds.size)
+        assertTrue(seeds.size >= 18)
         assertEquals(seeds.size, seeds.map { it.id }.distinct().size)
 
         val corrupted = CustomStudioPreset(

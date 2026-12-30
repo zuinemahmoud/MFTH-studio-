@@ -69,6 +69,9 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
     private val _canUndoEdit = MutableStateFlow(false)
     val canUndoEdit: StateFlow<Boolean> = _canUndoEdit.asStateFlow()
 
+    private val _canRedoEdit = MutableStateFlow(false)
+    val canRedoEdit: StateFlow<Boolean> = _canRedoEdit.asStateFlow()
+
     val isPreviewPlaying: StateFlow<Boolean> = player.isPlaying
     val previewPlayheadFrac: StateFlow<Float> = player.playheadFrac
 
@@ -77,6 +80,7 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
     val micElapsedMs: StateFlow<Long> = micRecorder.elapsedMs
 
     private val editUndoStack = ArrayDeque<SampleBuffer>()
+    private val editRedoStack = ArrayDeque<SampleBuffer>()
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -115,7 +119,9 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
     private fun selectSampleInternal(item: SampleItem) {
         player.stop()
         editUndoStack.clear()
+        editRedoStack.clear()
         _canUndoEdit.value = false
+        _canRedoEdit.value = false
         _selectedId.value = item.id
         repository.loadBuffer(item).onSuccess { buf ->
             _activeBuffer.value = buf
@@ -268,7 +274,9 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
         val current = _activeBuffer.value ?: return
         editUndoStack.addLast(current.copy())
         if (editUndoStack.size > 12) editUndoStack.removeFirst()
+        editRedoStack.clear()
         _canUndoEdit.value = editUndoStack.isNotEmpty()
+        _canRedoEdit.value = false
     }
 
     private fun applyBufferEdit(transformName: String, transform: (SampleBuffer) -> SampleBuffer) {
@@ -319,12 +327,32 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
 
     fun undoBufferEdit() {
         val prev = editUndoStack.removeLastOrNull() ?: return
+        _activeBuffer.value?.let { cur ->
+            editRedoStack.addLast(cur.copy())
+            if (editRedoStack.size > 12) editRedoStack.removeFirst()
+        }
         _canUndoEdit.value = editUndoStack.isNotEmpty()
+        _canRedoEdit.value = editRedoStack.isNotEmpty()
         player.stop()
         _activeBuffer.value = prev
         _waveformPeaks.value = SampleDspEditor.computeWaveformPeaks(prev, 220)
         recomputeSlices(prev)
         _statusMessage.value = "Modification annulée"
+    }
+
+    fun redoBufferEdit() {
+        val next = editRedoStack.removeLastOrNull() ?: return
+        _activeBuffer.value?.let { cur ->
+            editUndoStack.addLast(cur.copy())
+            if (editUndoStack.size > 12) editUndoStack.removeFirst()
+        }
+        _canUndoEdit.value = editUndoStack.isNotEmpty()
+        _canRedoEdit.value = editRedoStack.isNotEmpty()
+        player.stop()
+        _activeBuffer.value = next
+        _waveformPeaks.value = SampleDspEditor.computeWaveformPeaks(next, 220)
+        recomputeSlices(next)
+        _statusMessage.value = "Modification rétablie"
     }
 
     fun saveEditedBufferAsCopy() {
@@ -353,7 +381,9 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             val updated = repository.overwriteBuffer(selected, buf)
             editUndoStack.clear()
+            editRedoStack.clear()
             _canUndoEdit.value = false
+            _canRedoEdit.value = false
             _samples.value = _samples.value.map { if (it.id == updated.id) updated else it }
             _statusMessage.value = "Sauvegardé dans ${updated.name}"
         }
@@ -425,6 +455,33 @@ class SamplesViewModel(application: Application) : AndroidViewModel(application)
                 remaining.firstOrNull()?.let { selectSampleInternal(it) }
             }
             _statusMessage.value = "Supprimé : ${item.name}"
+        }
+    }
+
+    fun downloadSampleFromUrl(url: String, customName: String = "") {
+        if (_isBusy.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isBusy.value = true
+            _statusMessage.value = "Téléchargement audio en cours…"
+            val result = RemoteSampleDownloader.downloadAndDecode(
+                context = getApplication(),
+                rawUrl = url,
+                customName = customName
+            )
+            result.onSuccess { (name, buffer) ->
+                val saved = repository.saveNewSample(
+                    name = name,
+                    buffer = buffer,
+                    source = SampleSource.IMPORTED,
+                    tags = listOf("Open")
+                )
+                _samples.value = repository.loadIndex()
+                selectSampleInternal(saved)
+                _statusMessage.value = "Sample téléchargé : ${saved.name} (${saved.durationMs} ms)"
+            }.onFailure { err ->
+                _statusMessage.value = "Téléchargement échoué : ${err.message}"
+            }
+            _isBusy.value = false
         }
     }
 }

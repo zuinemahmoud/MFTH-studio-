@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.model.NoteEvent
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.ui.pianoroll.ScaleHelper
 import com.example.ui.theme.LocalStudioPalette
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -77,6 +82,10 @@ fun ScoreScreen(
     onOpenExport: () -> Unit,
     currentTickProvider: () -> Double = { telemetry.currentTick },
     onOpenContextualActions: () -> Unit = {},
+    canUndo: Boolean = false,
+    canRedo: Boolean = false,
+    onUndo: () -> Unit = {},
+    onRedo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -89,6 +98,9 @@ fun ScoreScreen(
     }
     var noteDurationTicks by remember { mutableLongStateOf(48L) } // 1/8 note default
     var viewMode by remember { mutableStateOf(ScoreViewMode.PIANO_ROLL) }
+    var showTemplatesDialog by remember { mutableStateOf(false) }
+    var scaleIndex by remember { mutableIntStateOf(0) } // 0 = Chromatique (no highlight filter)
+    val activeScale = ScaleHelper.scales[scaleIndex.coerceIn(0, ScaleHelper.scales.lastIndex)]
 
     val notes = pattern.channelNotes[selectedChannelId].orEmpty()
     val loopTicks = (pattern.stepCount * PulseForgeProject.TICKS_PER_STEP).toLong().coerceAtLeast(384L)
@@ -219,6 +231,170 @@ fun ScoreScreen(
                 }
             }
 
+            // Undo / Redo
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, if (canUndo) palette.primary.copy(alpha = 0.6f) else palette.borderSubtle, RoundedCornerShape(7.dp))
+                    .clickable(enabled = canUndo, onClick = onUndo)
+                    .padding(horizontal = 8.dp)
+                    .testTag("score_undo_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Undo,
+                    contentDescription = "Annuler partition",
+                    tint = if (canUndo) palette.primary else palette.textMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, if (canRedo) palette.primary.copy(alpha = 0.6f) else palette.borderSubtle, RoundedCornerShape(7.dp))
+                    .clickable(enabled = canRedo, onClick = onRedo)
+                    .padding(horizontal = 8.dp)
+                    .testTag("score_redo_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.Redo,
+                    contentDescription = "Rétablir partition",
+                    tint = if (canRedo) palette.primary else palette.textMuted.copy(alpha = 0.4f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            // Quick note actions (-1 oct, +1 oct, -1 st, +1 st, Quantifier, Humanizer, Doubler)
+            listOf(
+                "-8ve" to {
+                    if (notes.isNotEmpty()) {
+                        onSetChannelNotes(selectedChannelId, notes.map { it.copy(midiNote = (it.midiNote - 12).coerceIn(24, 96)) })
+                    }
+                },
+                "+8ve" to {
+                    if (notes.isNotEmpty()) {
+                        onSetChannelNotes(selectedChannelId, notes.map { it.copy(midiNote = (it.midiNote + 12).coerceIn(24, 96)) })
+                    }
+                },
+                "-1st" to {
+                    if (notes.isNotEmpty()) {
+                        onSetChannelNotes(selectedChannelId, notes.map { it.copy(midiNote = (it.midiNote - 1).coerceIn(24, 96)) })
+                    }
+                },
+                "+1st" to {
+                    if (notes.isNotEmpty()) {
+                        onSetChannelNotes(selectedChannelId, notes.map { it.copy(midiNote = (it.midiNote + 1).coerceIn(24, 96)) })
+                    }
+                },
+                "Quant." to {
+                    if (notes.isNotEmpty()) {
+                        val grid = noteDurationTicks.coerceAtLeast(24L)
+                        onSetChannelNotes(selectedChannelId, notes.map {
+                            val snapped = ((it.startTick.toDouble() / grid).roundToLong() * grid)
+                                .coerceIn(0L, (loopTicks - it.durationTicks).coerceAtLeast(0L))
+                            it.copy(startTick = snapped)
+                        })
+                    }
+                },
+                "Human." to {
+                    if (notes.isNotEmpty()) {
+                        val offsets = intArrayOf(-12, 8, -5, 14, -9, 10, -4, 6)
+                        onSetChannelNotes(
+                            selectedChannelId,
+                            notes.mapIndexed { idx, n ->
+                                val delta = offsets[idx % offsets.size]
+                                n.copy(velocity = (n.velocity + delta).coerceIn(36, 127))
+                            }
+                        )
+                    }
+                },
+                "×2" to {
+                    if (notes.isNotEmpty()) {
+                        val half = (loopTicks / 2L).coerceAtLeast(96L)
+                        val doubled = notes + notes.mapNotNull { n ->
+                            val shifted = n.startTick + half
+                            if (shifted < loopTicks) n.copy(startTick = shifted) else null
+                        }
+                        onSetChannelNotes(selectedChannelId, doubled.distinctBy { it.midiNote to it.startTick })
+                    }
+                }
+            ).forEach { (label, action) ->
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .padding(vertical = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.borderSubtle, RoundedCornerShape(6.dp))
+                        .clickable(enabled = notes.isNotEmpty(), onClick = action)
+                        .padding(horizontal = 8.dp)
+                        .testTag("score_quick_${label.lowercase().replace("+", "plus").replace("-", "minus").replace(".", "").replace("×", "x")}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = if (notes.isNotEmpty()) palette.textPrimary else palette.textMuted,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        )
+                    )
+                }
+            }
+
+            // Score Templates Library button
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.primary.copy(alpha = 0.16f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.7f), RoundedCornerShape(7.dp))
+                    .clickable { showTemplatesDialog = true }
+                    .padding(horizontal = 8.dp)
+                    .testTag("score_templates_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Filled.LibraryMusic, contentDescription = "Modèles de partitions", tint = palette.primary, modifier = Modifier.size(14.dp))
+                Text("Modèles", style = MaterialTheme.typography.labelSmall.copy(color = palette.primary, fontWeight = FontWeight.Bold))
+            }
+
+            // Scale highlight cycle chip
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (scaleIndex > 0) palette.positive.copy(alpha = 0.18f) else palette.surface)
+                    .border(1.dp, if (scaleIndex > 0) palette.positive else palette.borderSubtle, RoundedCornerShape(7.dp))
+                    .clickable { scaleIndex = (scaleIndex + 1) % ScaleHelper.scales.size }
+                    .padding(horizontal = 8.dp)
+                    .testTag("score_scale_chip"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (scaleIndex == 0) "Gamme: Off" else activeScale.first,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        color = if (scaleIndex > 0) palette.positive else palette.textSecondary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp
+                    )
+                )
+            }
+
             // Contextual Quick Actions
             Row(
                 modifier = Modifier
@@ -289,6 +465,7 @@ fun ScoreScreen(
                     stepCount = pattern.stepCount,
                     loopTicks = loopTicks,
                     noteDurationTicks = noteDurationTicks,
+                    scaleIntervals = if (scaleIndex > 0) activeScale.second else null,
                     currentTickProvider = currentTickProvider,
                     onToggleNote = { midi, startTick ->
                         val existing = notes.firstOrNull {
@@ -407,6 +584,22 @@ fun ScoreScreen(
             )
         }
     }
+
+    if (showTemplatesDialog) {
+        ScoreTemplatesDialog(
+            channelId = selectedChannelId,
+            loopTicks = loopTicks,
+            onApplyTemplate = { templateNotes, merge ->
+                val nextNotes = if (merge) {
+                    (notes + templateNotes).distinctBy { it.midiNote to it.startTick }
+                } else {
+                    templateNotes
+                }
+                onSetChannelNotes(selectedChannelId, nextNotes)
+            },
+            onDismiss = { showTemplatesDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -415,6 +608,7 @@ private fun PianoRollCanvas(
     stepCount: Int,
     loopTicks: Long,
     noteDurationTicks: Long,
+    scaleIntervals: List<Int>?,
     currentTickProvider: () -> Double,
     onToggleNote: (midi: Int, startTick: Long) -> Unit,
     modifier: Modifier = Modifier
@@ -460,12 +654,14 @@ private fun PianoRollCanvas(
             val pc = ((midi % 12) + 12) % 12
             val isBlack = pc in BLACK_KEYS
             val isC = pc == 0
+            val inScale = scaleIntervals == null || ScaleHelper.isNoteInScale(midi, 0, scaleIntervals)
             val y = r * rowH
 
             // Row background
             drawRect(
                 color = when {
                     isC -> palette.primary.copy(alpha = 0.08f)
+                    scaleIntervals != null && inScale -> palette.positive.copy(alpha = 0.08f)
                     isBlack -> palette.background
                     else -> palette.stepOdd.copy(alpha = 0.72f)
                 },

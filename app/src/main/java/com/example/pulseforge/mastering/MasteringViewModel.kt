@@ -6,8 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pulseforge.audio.PulseAudioEngine
 import com.example.pulseforge.files.AudioFileDecoder
+import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.model.SampleBuffer
+import com.example.pulseforge.sequencer.SongRenderPlan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -587,30 +589,46 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
                     is MasteringSource.ImportedFile -> error("Source invalide")
                 }
                 val sr = 48000
-                val totalFrames = MasteringSourceHelper.projectFrames(effectiveProject, bars, sr)
+                val isSongRender = effectiveProject.playbackScope == PlaybackScope.SONG && effectiveProject.songArrangement.isNotEmpty()
+                val totalFrames = if (isSongRender) {
+                    SongRenderPlan.totalSongFrames(effectiveProject, sr)
+                } else {
+                    MasteringSourceHelper.projectFrames(effectiveProject, bars, sr)
+                }
                 val maxPreviewFrames = sr * 16
                 val previewFramesCap = minOf(totalFrames, maxPreviewFrames)
                 val previewArr = FloatArray(previewFramesCap * 2)
                 var previewCursor = 0
 
-                val analyzer = MasteringAnalyzer(sr, label, targetNow)
-                PulseAudioEngine.renderOfflineStreaming(
-                    project = effectiveProject,
-                    totalFrames = totalFrames,
-                    sampleRate = sr,
-                    blockSize = 2048,
-                    isCancelled = { !isActive },
-                    onBlock = { buf, frameCount, done, total ->
-                        analyzer.processBlock(buf, frameCount)
-                        val copyFrames = minOf(frameCount, previewFramesCap - previewCursor)
-                        if (copyFrames > 0) {
-                            System.arraycopy(buf, 0, previewArr, previewCursor * 2, copyFrames * 2)
-                            previewCursor += copyFrames
-                        }
-                        val frac = 0.05f + 0.85f * (done.toFloat() / total.coerceAtLeast(1))
-                        _progress.value = MasteringProgress(true, frac, "Analyse par blocs (${(frac * 100).toInt()} %)")
+                val analyzer = MasteringAnalyzer(sr, if (isSongRender) "$label · Song" else label, targetNow)
+                val blockHandler: (FloatArray, Int, Int, Int) -> Unit = { buf, frameCount, done, total ->
+                    analyzer.processBlock(buf, frameCount)
+                    val copyFrames = minOf(frameCount, previewFramesCap - previewCursor)
+                    if (copyFrames > 0) {
+                        System.arraycopy(buf, 0, previewArr, previewCursor * 2, copyFrames * 2)
+                        previewCursor += copyFrames
                     }
-                )
+                    val frac = 0.05f + 0.85f * (done.toFloat() / total.coerceAtLeast(1))
+                    _progress.value = MasteringProgress(true, frac, "Analyse par blocs (${(frac * 100).toInt()} %)")
+                }
+                if (isSongRender) {
+                    PulseAudioEngine.renderOfflineSongStreaming(
+                        project = effectiveProject,
+                        sampleRate = sr,
+                        blockSize = 2048,
+                        isCancelled = { !isActive },
+                        onBlock = blockHandler
+                    )
+                } else {
+                    PulseAudioEngine.renderOfflineStreaming(
+                        project = effectiveProject,
+                        totalFrames = totalFrames,
+                        sampleRate = sr,
+                        blockSize = 2048,
+                        isCancelled = { !isActive },
+                        onBlock = blockHandler
+                    )
+                }
                 if (!isActive) return@launch
                 sourcePreviewBuffer = SampleBuffer(sr, 2, previewArr.copyOf(previewCursor * 2))
                 val result = analyzer.finalizeAnalysis()

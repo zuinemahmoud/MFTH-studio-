@@ -14,20 +14,29 @@ import com.example.pulseforge.audio.MidiTarget
 import com.example.pulseforge.audio.MixerConsolePreset
 import com.example.pulseforge.audio.PulseAudioEngine
 import com.example.pulseforge.audio.StudioPresets
+import com.example.pulseforge.commands.AddPatternToSongCommand
 import com.example.pulseforge.commands.ClearAutomationLaneCommand
 import com.example.pulseforge.commands.ClearPatternCommand
+import com.example.pulseforge.commands.ClearSongArrangementCommand
 import com.example.pulseforge.commands.CommandManager
 import com.example.pulseforge.commands.DeleteAutomationLaneCommand
+import com.example.pulseforge.commands.DeletePatternCommand
+import com.example.pulseforge.commands.DuplicatePatternCommand
+import com.example.pulseforge.commands.MoveSongSectionCommand
 import com.example.pulseforge.commands.PulseCommand
 import com.example.pulseforge.commands.RecordAutomationPointCommand
+import com.example.pulseforge.commands.RemoveSongSectionCommand
+import com.example.pulseforge.commands.RenamePatternCommand
 import com.example.pulseforge.commands.RenameProjectCommand
 import com.example.pulseforge.commands.ReplaceProjectCommand
 import com.example.pulseforge.commands.ResetMixerChannelCommand
+import com.example.pulseforge.commands.SelectActivePatternCommand
 import com.example.pulseforge.commands.SetChannelPanCommand
 import com.example.pulseforge.commands.SetChannelVolumeCommand
 import com.example.pulseforge.commands.SetMasterVolumeCommand
 import com.example.pulseforge.commands.SetMetronomeCommand
 import com.example.pulseforge.commands.SetPatternStepCountCommand
+import com.example.pulseforge.commands.SetPlaybackScopeCommand
 import com.example.pulseforge.commands.SetStepDetailsCommand
 import com.example.pulseforge.commands.SetSwingCommand
 import com.example.pulseforge.commands.SetTempoCommand
@@ -41,11 +50,11 @@ import com.example.pulseforge.commands.UpsertAutomationLaneCommand
 import com.example.pulseforge.files.CustomStudioPreset
 import com.example.pulseforge.files.PresetCategory
 import com.example.pulseforge.files.ProjectRepository
-import com.example.pulseforge.files.UserPresetRepository
 import com.example.pulseforge.model.AutomationLane
 import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.MasterFxData
 import com.example.pulseforge.model.MixerChannelData
+import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,26 +64,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-enum class StressTestVerdict(val label: String) {
-    IDLE("Inactif"),
-    RUNNING("Test en cours…"),
-    PASS("Réussi (0 décrochage, < 50 %)"),
-    WARN("À optimiser (charge > 50 % ou décrochages)")
-}
-
-data class StressTestState(
-    val isRunning: Boolean = false,
-    val elapsedSec: Int = 0,
-    val targetSec: Int = 300,
-    val avgCpuPct: Float = 0f,
-    val maxCpuPct: Float = 0f,
-    val startUnderruns: Int = 0,
-    val underrunsDuringTest: Int = 0,
-    val maxVoices: Int = 0,
-    val peakMemoryMb: Int = 0,
-    val verdict: StressTestVerdict = StressTestVerdict.IDLE
-)
 
 /**
  * Coordinates CommandManager, ProjectRepository autosave, and PulseAudioEngine.
@@ -135,20 +124,22 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     val midiLastEvent: StateFlow<String> = midiManager.lastEventText
     val midiLearningTarget: StateFlow<MidiTarget?> = midiManager.learningTarget
 
-    private val _stressTest = MutableStateFlow(StressTestState())
-    val stressTest: StateFlow<StressTestState> = _stressTest.asStateFlow()
+    private val stressTestController = StressTestController(engine, viewModelScope)
+    val stressTest: StateFlow<StressTestState> = stressTestController.state
+
+    private val _activeSongSectionIndex = MutableStateFlow(0)
+    val activeSongSectionIndex: StateFlow<Int> = _activeSongSectionIndex.asStateFlow()
 
     private val audioPrefs = application.getSharedPreferences("pulseforge_audio", android.content.Context.MODE_PRIVATE)
     private val _lowPowerMode = MutableStateFlow(audioPrefs.getBoolean("low_power_mode", false))
     val lowPowerMode: StateFlow<Boolean> = _lowPowerMode.asStateFlow()
 
-    private val presetRepository = UserPresetRepository(application)
-    private val _userPresets = MutableStateFlow(presetRepository.loadOrSeed())
-    val userPresets: StateFlow<List<CustomStudioPreset>> = _userPresets.asStateFlow()
+    private val presetController = CustomPresetController(application)
+    val userPresets: StateFlow<List<CustomStudioPreset>> = presetController.userPresets
 
     private var saveJob: Job? = null
-    private var stressJob: Job? = null
-    private var tapTimestamps = ArrayDeque<Long>()
+    private var lastObservedTick: Double = 0.0
+    private val tapTempoTracker = TapTempoTracker()
 
     init {
         val savedStable = audioPrefs.getBoolean("stable_buffer_mode", true)
@@ -161,7 +152,9 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
                 val active = engine.isPlaying || engine.testToneActive || engine.activeVoices > 0 || engine.peakLeft > 0.002f || engine.peakRight > 0.002f
                 val lowPower = _lowPowerMode.value
                 if (active || idleTickCounter == 0) {
-                    _telemetry.value = engine.readTelemetry()
+                    val snap = engine.readTelemetry()
+                    _telemetry.value = snap
+                    handleSongSectionAdvance(snap.isPlaying, snap.currentTick)
                 }
                 idleTickCounter = if (active) 0 else (idleTickCounter + 1) % 6
                 val nextDelay = when {
@@ -175,10 +168,26 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun handleSongSectionAdvance(playing: Boolean, currentTick: Double) {
+        val proj = project.value
+        val sections = proj.resolvedSongPatterns()
+        if (!playing || proj.playbackScope != PlaybackScope.SONG || sections.size <= 1) {
+            lastObservedTick = currentTick
+            return
+        }
+        if (currentTick + 24.0 < lastObservedTick) {
+            val nextIdx = (_activeSongSectionIndex.value + 1) % sections.size
+            _activeSongSectionIndex.value = nextIdx
+            val nextPattern = sections[nextIdx]
+            engine.publishPattern(proj.copy(activePatternId = nextPattern.id))
+        }
+        lastObservedTick = currentTick
+    }
+
     override fun onCleared() {
         super.onCleared()
         saveJob?.cancel()
-        stressJob?.cancel()
+        stressTestController.cancel()
         midiManager.disconnect()
         val current = project.value
         repository.save(current)
@@ -227,6 +236,12 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun stopPlayback() {
         engine.stop()
+        lastObservedTick = 0.0
+        _activeSongSectionIndex.value = 0
+        val proj = project.value
+        if (proj.playbackScope == PlaybackScope.SONG && proj.resolvedSongPatterns().isNotEmpty()) {
+            engine.publishPattern(proj.copy(activePatternId = proj.resolvedSongPatterns().first().id))
+        }
         _telemetry.value = engine.readTelemetry()
     }
 
@@ -268,71 +283,9 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         _telemetry.value = engine.readTelemetry()
     }
 
-    fun startStressTest(targetSeconds: Int = 300) {
-        stressJob?.cancel()
-        val startSnapshot = engine.readTelemetry()
-        val baselineUnderruns = startSnapshot.underrunCount
-        if (!engine.isPlaying) {
-            engine.play()
-        }
-        _stressTest.value = StressTestState(
-            isRunning = true,
-            elapsedSec = 0,
-            targetSec = targetSeconds,
-            startUnderruns = baselineUnderruns,
-            verdict = StressTestVerdict.RUNNING
-        )
-        stressJob = viewModelScope.launch {
-            var samples = 0
-            var cpuSum = 0.0
-            var maxCpu = 0f
-            var maxVoices = 0
-            var peakMem = 0
-            for (sec in 1..targetSeconds) {
-                delay(1000L)
-                val snap = engine.readTelemetry()
-                samples++
-                cpuSum += snap.cpuLoadPercent
-                if (snap.cpuLoadPercent > maxCpu) maxCpu = snap.cpuLoadPercent
-                if (snap.activeVoices > maxVoices) maxVoices = snap.activeVoices
-                if (snap.usedMemoryMb > peakMem) peakMem = snap.usedMemoryMb
-                val deltaUnderruns = (snap.underrunCount - baselineUnderruns).coerceAtLeast(0)
-                _stressTest.value = StressTestState(
-                    isRunning = true,
-                    elapsedSec = sec,
-                    targetSec = targetSeconds,
-                    avgCpuPct = (cpuSum / samples).toFloat(),
-                    maxCpuPct = maxCpu,
-                    startUnderruns = baselineUnderruns,
-                    underrunsDuringTest = deltaUnderruns,
-                    maxVoices = maxVoices,
-                    peakMemoryMb = peakMem,
-                    verdict = StressTestVerdict.RUNNING
-                )
-            }
-            val finalState = _stressTest.value
-            val passed = finalState.underrunsDuringTest == 0 && finalState.avgCpuPct < 50f
-            _stressTest.value = finalState.copy(
-                isRunning = false,
-                verdict = if (passed) StressTestVerdict.PASS else StressTestVerdict.WARN
-            )
-        }
-    }
+    fun startStressTest(targetSeconds: Int = 300) = stressTestController.start(targetSeconds)
 
-    fun stopStressTest() {
-        stressJob?.cancel()
-        stressJob = null
-        val cur = _stressTest.value
-        if (cur.isRunning) {
-            val passed = cur.underrunsDuringTest == 0 && cur.avgCpuPct < 50f
-            _stressTest.value = cur.copy(
-                isRunning = false,
-                verdict = if (cur.elapsedSec >= 5 && passed) StressTestVerdict.PASS
-                else if (cur.elapsedSec >= 5) StressTestVerdict.WARN
-                else StressTestVerdict.IDLE
-            )
-        }
-    }
+    fun stopStressTest() = stressTestController.stop()
 
     fun applyMixerPreset(preset: MixerConsolePreset) {
         execute(StudioPresets.buildMixerPresetCommand(project.value, preset), recordUndo = true)
@@ -366,24 +319,8 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun tapTempo() {
-        val now = System.currentTimeMillis()
-        if (tapTimestamps.isNotEmpty() && now - tapTimestamps.last() > 2500L) {
-            tapTimestamps.clear()
-        }
-        tapTimestamps.addLast(now)
-        if (tapTimestamps.size > 5) {
-            tapTimestamps.removeFirst()
-        }
-        if (tapTimestamps.size >= 2) {
-            var totalDiff = 0L
-            for (i in 1 until tapTimestamps.size) {
-                totalDiff += tapTimestamps[i] - tapTimestamps[i - 1]
-            }
-            val avgMs = totalDiff.toFloat() / (tapTimestamps.size - 1)
-            if (avgMs > 200f) {
-                val estimatedBpm = (60000f / avgMs).coerceIn(PulseForgeProject.MIN_BPM, PulseForgeProject.MAX_BPM)
-                setBpm(kotlin.math.round(estimatedBpm))
-            }
+        tapTempoTracker.recordTap()?.let { estimatedBpm ->
+            setBpm(estimatedBpm)
         }
     }
 
@@ -424,6 +361,63 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearActivePattern() {
         execute(ClearPatternCommand(project.value.activePattern.id))
+    }
+
+    fun selectPattern(patternId: String) {
+        execute(SelectActivePatternCommand(patternId))
+    }
+
+    fun duplicateActivePattern() {
+        execute(DuplicatePatternCommand(project.value.activePattern.id))
+    }
+
+    fun renamePattern(patternId: String, newName: String) {
+        execute(RenamePatternCommand(patternId, newName))
+    }
+
+    fun deletePattern(patternId: String) {
+        execute(DeletePatternCommand(patternId))
+    }
+
+    fun addPatternToSong(patternId: String = project.value.activePattern.id) {
+        execute(AddPatternToSongCommand(patternId))
+    }
+
+    fun removeSongSection(index: Int) {
+        execute(RemoveSongSectionCommand(index))
+        val maxIdx = (project.value.resolvedSongPatterns().size - 1).coerceAtLeast(0)
+        if (_activeSongSectionIndex.value > maxIdx) _activeSongSectionIndex.value = 0
+    }
+
+    fun moveSongSection(fromIndex: Int, toIndex: Int) {
+        execute(MoveSongSectionCommand(fromIndex, toIndex))
+    }
+
+    fun clearSongArrangement() {
+        execute(ClearSongArrangementCommand())
+        _activeSongSectionIndex.value = 0
+    }
+
+    fun setPlaybackScope(scope: PlaybackScope) {
+        execute(SetPlaybackScopeCommand(scope))
+        _activeSongSectionIndex.value = 0
+        lastObservedTick = engine.currentTick
+        val proj = project.value
+        val targetPat = if (scope == PlaybackScope.SONG) {
+            proj.resolvedSongPatterns().firstOrNull() ?: proj.activePattern
+        } else {
+            proj.activePattern
+        }
+        engine.publishPattern(proj.copy(activePatternId = targetPat.id))
+    }
+
+    fun togglePlaybackScope() {
+        val next = if (project.value.playbackScope == PlaybackScope.PATTERN) {
+            PlaybackScope.SONG
+        } else {
+            PlaybackScope.PATTERN
+        }
+        setPlaybackScope(next)
     }
 
     fun setChannelVolume(channelId: String, volume: Float, recordUndo: Boolean = false) {
@@ -554,21 +548,26 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         _midiMappings.value = midiMappingStore.reset()
     }
 
+    fun importMidiMappings(mappings: List<MidiCcMapping>) {
+        val clean = mappings.filter { it.cc in 0..127 }.distinctBy { it.cc }.sortedBy { it.cc }
+        if (clean.isEmpty()) return
+        _midiMappings.value = clean
+        midiMappingStore.save(clean)
+    }
+
     private fun dispatchMidiCc(cc: Int, norm: Float) {
-        val target = MidiMappingCodec.targetForCc(_midiMappings.value, cc) ?: return
-        when (target) {
-            MidiTarget.MASTER_VOLUME -> setMasterVolume(norm * 1.1f, recordUndo = false)
-            MidiTarget.SWING -> setSwing(norm * 0.6f, recordUndo = false)
-            MidiTarget.XY_X -> setLiveXy(enabled = true, x = norm, y = engine.liveFxState.xyY, mode = engine.liveFxState.xyMode)
-            MidiTarget.XY_Y -> setLiveXy(enabled = true, x = engine.liveFxState.xyX, y = norm * 0.88f, mode = engine.liveFxState.xyMode)
-            MidiTarget.STUTTER_TOGGLE -> if (norm >= 0.5f) {
-                setLiveStutter(true, engine.liveFxState.stutterDivisionBeats)
-            } else {
-                setLiveStutter(false, engine.liveFxState.stutterDivisionBeats)
-            }
-            MidiTarget.TAPE_STOP_TOGGLE -> setLiveTapeStop(norm >= 0.5f)
-            MidiTarget.PLAY_PAUSE -> if (norm >= 0.5f) togglePlayPause()
-        }
+        MidiCcDispatcher.dispatch(
+            mappings = _midiMappings.value,
+            cc = cc,
+            norm = norm,
+            engine = engine,
+            onMasterVolume = { setMasterVolume(it, recordUndo = false) },
+            onSwing = { setSwing(it, recordUndo = false) },
+            onLiveXy = { enabled, x, y, mode -> setLiveXy(enabled, x, y, mode) },
+            onLiveStutter = { active, div -> setLiveStutter(active, div) },
+            onLiveTapeStop = { setLiveTapeStop(it) },
+            onTogglePlayPause = { togglePlayPause() }
+        )
     }
 
     fun encodeProjectJson(): String = repository.encodeToJson(project.value)
@@ -579,41 +578,14 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         execute(preset.buildApplyCommand(project.value), recordUndo = true)
     }
 
-    fun saveCurrentAsPreset(name: String, category: PresetCategory, description: String) {
-        _userPresets.value = presetRepository.captureFromProject(
-            existing = _userPresets.value,
-            project = project.value,
-            name = name,
-            category = category,
-            description = description
-        )
-    }
+    fun saveCurrentAsPreset(name: String, category: PresetCategory, description: String) =
+        presetController.captureFromProject(project.value, name, category, description)
 
-    fun updateCustomPreset(preset: CustomStudioPreset) {
-        _userPresets.value = presetRepository.upsert(_userPresets.value, preset)
-    }
-
-    fun duplicateCustomPreset(id: String) {
-        _userPresets.value = presetRepository.duplicate(_userPresets.value, id)
-    }
-
-    fun deleteCustomPreset(id: String) {
-        _userPresets.value = presetRepository.delete(_userPresets.value, id)
-    }
-
-    fun togglePresetFavorite(id: String) {
-        _userPresets.value = presetRepository.toggleFavorite(_userPresets.value, id)
-    }
-
-    fun exportPresetsBackupJson(): String = presetRepository.exportBackupJson(_userPresets.value)
-
-    fun exportSinglePresetJson(preset: CustomStudioPreset): String = presetRepository.exportSinglePresetJson(preset)
-
-    fun importPresetsBackupJson(raw: String): Result<Int> {
-        val prevCount = _userPresets.value.size
-        return presetRepository.importBackupJson(_userPresets.value, raw).map { merged ->
-            _userPresets.value = merged
-            (merged.size - prevCount).coerceAtLeast(0)
-        }
-    }
+    fun updateCustomPreset(preset: CustomStudioPreset) = presetController.upsert(preset)
+    fun duplicateCustomPreset(id: String) = presetController.duplicate(id)
+    fun deleteCustomPreset(id: String) = presetController.delete(id)
+    fun togglePresetFavorite(id: String) = presetController.toggleFavorite(id)
+    fun exportPresetsBackupJson(): String = presetController.exportBackupJson()
+    fun exportSinglePresetJson(preset: CustomStudioPreset): String = presetController.exportSinglePresetJson(preset)
+    fun importPresetsBackupJson(raw: String): Result<Int> = presetController.importBackupJson(raw)
 }

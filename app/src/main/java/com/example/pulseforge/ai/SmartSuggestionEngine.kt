@@ -80,7 +80,7 @@ object SmartSuggestionEngine {
             out += ContextualAiSuggestion(
                 id = "sug_melody_bass",
                 title = "Générer basse + mélodie sur la partition",
-                subtitle = "Aucune note détectée sur le pattern actif : proposez un thème adapté à ${project.bpm.toInt()} BPM.",
+                subtitle = "Aucune note sur le pattern actif : ouvrez « Modèles » ou lancez l'IA (${project.bpm.toInt()} BPM).",
                 badge = aiModeLabel,
                 kind = SuggestionKind.AI_PROMPT,
                 payload = "ai_bass"

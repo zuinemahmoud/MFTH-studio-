@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
@@ -133,6 +135,7 @@ fun SamplesScreen(
     val isBusy by samplesViewModel.isBusy.collectAsStateWithLifecycle()
     val statusMsg by samplesViewModel.statusMessage.collectAsStateWithLifecycle()
     val canUndoEdit by samplesViewModel.canUndoEdit.collectAsStateWithLifecycle()
+    val canRedoEdit by samplesViewModel.canRedoEdit.collectAsStateWithLifecycle()
     val isPlaying by samplesViewModel.isPreviewPlaying.collectAsStateWithLifecycle()
     val playheadFrac by samplesViewModel.previewPlayheadFrac.collectAsStateWithLifecycle()
     val isRecordingMic by samplesViewModel.isRecordingMic.collectAsStateWithLifecycle()
@@ -142,6 +145,7 @@ fun SamplesScreen(
     var inspectorTab by remember { mutableStateOf(SampleInspectorTab.EDITOR) }
     var showResampleDialog by remember { mutableStateOf(false) }
     var showMicDialog by remember { mutableStateOf(false) }
+    var showOpenLibrariesDialog by remember { mutableStateOf(false) }
     var micPermissionError by remember { mutableStateOf<String?>(null) }
 
     // Zero-permission SAF Audio Picker for WAV, MP3, M4A, OGG, FLAC
@@ -237,6 +241,13 @@ fun SamplesScreen(
                     modifier = Modifier.weight(1f).testTag("samples_resample_button")
                 )
             }
+            ActionPill(
+                label = "Bibliothèques open & URL",
+                icon = Icons.Filled.Public,
+                accent = NeonMint,
+                onClick = { showOpenLibrariesDialog = true },
+                modifier = Modifier.fillMaxWidth().testTag("samples_open_libraries_button")
+            )
 
             if (isBusy) {
                 LinearProgressIndicator(
@@ -522,6 +533,7 @@ fun SamplesScreen(
                     SampleInspectorTab.EDITOR -> SampleEditorPanel(
                         item = selectedItem,
                         canUndo = canUndoEdit,
+                        canRedo = canRedoEdit,
                         onUpdateItem = { samplesViewModel.updateSelectedMetadata(it) },
                         onTrim = samplesViewModel::editTrim,
                         onNormalize = samplesViewModel::editNormalize,
@@ -530,6 +542,7 @@ fun SamplesScreen(
                         onApplyPitch = samplesViewModel::editApplyPitch,
                         onApplyStretch = samplesViewModel::editApplyTimeStretch,
                         onUndo = samplesViewModel::undoBufferEdit,
+                        onRedo = samplesViewModel::redoBufferEdit,
                         onSaveCopy = samplesViewModel::saveEditedBufferAsCopy,
                         onOverwrite = samplesViewModel::overwriteEditedBuffer,
                         modifier = Modifier.weight(1f)
@@ -588,12 +601,24 @@ fun SamplesScreen(
             }
         )
     }
+
+    if (showOpenLibrariesDialog) {
+        OpenSampleLibrariesDialog(
+            isDownloading = isBusy,
+            statusMessage = statusMsg,
+            onDownloadUrl = { url, customName ->
+                samplesViewModel.downloadSampleFromUrl(url, customName)
+            },
+            onDismiss = { showOpenLibrariesDialog = false }
+        )
+    }
 }
 
 @Composable
 private fun SampleEditorPanel(
     item: SampleItem,
     canUndo: Boolean,
+    canRedo: Boolean,
     onUpdateItem: ((SampleItem) -> SampleItem) -> Unit,
     onTrim: (Float, Float) -> Unit,
     onNormalize: () -> Unit,
@@ -602,6 +627,7 @@ private fun SampleEditorPanel(
     onApplyPitch: (Float) -> Unit,
     onApplyStretch: (Float) -> Unit,
     onUndo: () -> Unit,
+    onRedo: () -> Unit,
     onSaveCopy: () -> Unit,
     onOverwrite: () -> Unit,
     modifier: Modifier = Modifier
@@ -627,6 +653,9 @@ private fun SampleEditorPanel(
             ToolChip("Inverser", Icons.Filled.SwapHoriz, ElectricCyan, onReverse)
             ToolChip("Annuler", Icons.AutoMirrored.Filled.Undo, if (canUndo) CyberAmber else TextMuted) {
                 if (canUndo) onUndo()
+            }
+            ToolChip("Rétablir", Icons.AutoMirrored.Filled.Redo, if (canRedo) ElectricCyan else TextMuted) {
+                if (canRedo) onRedo()
             }
             ToolChip("Copie WAV", Icons.Filled.Save, NeonMint, onSaveCopy)
             if (!item.isFactory) {

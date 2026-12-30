@@ -25,6 +25,10 @@ enum class MixerConsolePreset(
     WIDE_STEREO("wide_stereo", "Stéréo Large", "Panoramique écarté sur hats/percs & délai"),
     CLUB_SUB("club_sub", "Club & Sub", "Kick + sub boostés, hats propres & compression"),
     VOCAL_CLEAR("vocal_clear", "Clarté & Espace", "Médiums aérés, faible masque & réverbe fine"),
+    LOFI_TAPE("lofi_tape", "Bande Lo-Fi", "Aigus adoucis, saturation douce & grain vintage"),
+    CRISP_POP("crisp_pop", "Pop Moderne", "Présence aérienne, bus net & balance équilibrée"),
+    DUB_CAVE("dub_cave", "Dub Spatial", "Délai profond, réverbe vaste & basses rondes"),
+    BASS_HEAVY("bass_heavy", "Basse Massif", "Sub profond, kick maîtrisé & compression bus"),
     CLEAN_RESET("clean_reset", "Console Neutre", "EQ plat, gains propres & effets coupés")
 }
 
@@ -40,7 +44,9 @@ enum class AutoCurvePreset(
     RAMP_DOWN("ramp_down", "Rampe ↓", "Descente progressive 1 → 0 sur la boucle"),
     SIDECHAIN_4_4("sidechain_44", "Sidechain 4/4", "Pompe rythmique sur chaque temps"),
     SINE_WAVE("sine_wave", "Onde Sinus", "Modulation douce cyclique"),
-    DROP_FILTER("drop_filter", "Build + Drop", "Ouverture progressive puis coupure")
+    DROP_FILTER("drop_filter", "Build + Drop", "Ouverture progressive puis coupure"),
+    TRIANGLE_LFO("triangle_lfo", "Triangle", "Balayage linéaire aller-retour régulier"),
+    STUTTER_GATE("stutter_gate", "Gate 1/8", "Découpe rythmique vive façon trance gate")
 }
 
 /**
@@ -166,6 +172,42 @@ object StudioPresets {
             mixerPreset = MixerConsolePreset.PUNCHY_DRUMS,
             includeFilterAutomation = true,
             includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_french_house",
+            label = "French House",
+            subtitle = "124 BPM + Disco filtré + Pop Moderne + Filtre",
+            stylePrompt = "Fais un groove french house à 124 BPM avec kick 4/4 et hats ouverts",
+            mixerPreset = MixerConsolePreset.CRISP_POP,
+            includeFilterAutomation = true,
+            includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_uk_garage",
+            label = "UK Garage 2-Step",
+            subtitle = "132 BPM + Swing 2-step + Bande Lo-Fi + Fill",
+            stylePrompt = "Fais un beat UK garage 2-step à 132 BPM avec rimshot syncopé",
+            mixerPreset = MixerConsolePreset.LOFI_TAPE,
+            includeFilterAutomation = false,
+            includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_afro_house",
+            label = "Afro House Tribal",
+            subtitle = "121 BPM + Percs larges + Basse Massif + Build",
+            stylePrompt = "Fais un beat afro house tribal à 121 BPM avec percussions syncopées",
+            mixerPreset = MixerConsolePreset.BASS_HEAVY,
+            includeFilterAutomation = true,
+            includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_ambient_dub",
+            label = "Ambient Dub",
+            subtitle = "74 BPM + One-Drop lent + Dub Spatial + Filtre",
+            stylePrompt = "Fais un groove ambient dub lent à 74 BPM avec espace profond",
+            mixerPreset = MixerConsolePreset.DUB_CAVE,
+            includeFilterAutomation = true,
+            includeFill = false
         )
     )
 
@@ -242,6 +284,58 @@ object StudioPresets {
                             sendDelay = if (isSnare) 0.10f else 0f,
                             compEnabled = false
                         )
+                        MixerConsolePreset.LOFI_TAPE -> m.copy(
+                            gainDb = if (isHat) -3.5f else 0f,
+                            eqLowDb = if (isKick) 2.0f else 0.5f,
+                            eqMidDb = 1.0f,
+                            eqHighDb = -4.0f,
+                            saturation = 0.28f,
+                            sendReverb = if (isSnare) 0.22f else 0.10f,
+                            compEnabled = isKick,
+                            compThresholdDb = -18f,
+                            compRatio = 3.0f
+                        )
+                        MixerConsolePreset.CRISP_POP -> m.copy(
+                            gainDb = when {
+                                isKick -> 1.0f
+                                isSnare -> 0.8f
+                                isHat -> -1.5f
+                                else -> 0f
+                            },
+                            eqLowDb = if (isKick) 2.5f else if (isHat) -3.0f else 0f,
+                            eqMidDb = if (isSnare) 1.0f else -0.5f,
+                            eqHighDb = if (isHat || isSnare) 3.0f else 1.0f,
+                            pan = if (isKick) 0f else panSpread * 0.45f,
+                            compEnabled = isKick || isSnare,
+                            compThresholdDb = -14f,
+                            compRatio = 3.5f,
+                            sendReverb = if (isSnare) 0.16f else 0.06f
+                        )
+                        MixerConsolePreset.DUB_CAVE -> m.copy(
+                            gainDb = if (isHat) -3.0f else 0.5f,
+                            eqLowDb = if (isKick) 3.5f else 1.0f,
+                            eqMidDb = -1.0f,
+                            eqHighDb = -2.0f,
+                            pan = if (isKick) 0f else panSpread * 0.65f,
+                            sendDelay = if (isSnare || isHat) 0.42f else 0.10f,
+                            sendReverb = if (isKick) 0.08f else 0.36f,
+                            saturation = 0.14f
+                        )
+                        MixerConsolePreset.BASS_HEAVY -> m.copy(
+                            gainDb = when {
+                                isKick -> 3.0f
+                                isSnare -> 0.5f
+                                isHat -> -2.5f
+                                else -> 1.2f
+                            },
+                            eqLowDb = if (isKick) 5.5f else if (isHat) -5.0f else 2.5f,
+                            eqMidDb = -1.0f,
+                            eqHighDb = if (isHat) 1.5f else -0.5f,
+                            saturation = if (isKick) 0.28f else 0.10f,
+                            compEnabled = true,
+                            compThresholdDb = -16f,
+                            compRatio = 5.0f
+                        )
                         MixerConsolePreset.CLEAN_RESET -> m.copy(
                             gainDb = 0f,
                             pan = 0f,
@@ -268,6 +362,10 @@ object StudioPresets {
                     MixerConsolePreset.WIDE_STEREO -> fx.copy(reverbMix = 0.28f, delayMix = 0.24f)
                     MixerConsolePreset.CLUB_SUB -> fx.copy(reverbMix = 0.12f, delayMix = 0.08f, compEnabled = true, compThresholdDb = -10f, compRatio = 3f)
                     MixerConsolePreset.VOCAL_CLEAR -> fx.copy(reverbMix = 0.22f, delayMix = 0.14f, compEnabled = false)
+                    MixerConsolePreset.LOFI_TAPE -> fx.copy(reverbMix = 0.24f, delayMix = 0.16f, compEnabled = true, compThresholdDb = -14f, compRatio = 2.5f)
+                    MixerConsolePreset.CRISP_POP -> fx.copy(reverbMix = 0.18f, delayMix = 0.12f, compEnabled = true, compThresholdDb = -11f, compRatio = 3f)
+                    MixerConsolePreset.DUB_CAVE -> fx.copy(reverbMix = 0.42f, delayMix = 0.46f, compEnabled = false)
+                    MixerConsolePreset.BASS_HEAVY -> fx.copy(reverbMix = 0.10f, delayMix = 0.08f, compEnabled = true, compThresholdDb = -12f, compRatio = 4f)
                     MixerConsolePreset.CLEAN_RESET -> fx.copy(reverbMix = 0f, delayMix = 0f, compEnabled = false)
                 }
             }
@@ -315,12 +413,34 @@ object StudioPresets {
                 AutomationPoint((safeLoop * 0.88f).toLong(), 0.12f),
                 AutomationPoint(safeLoop, 0.90f)
             )
+            AutoCurvePreset.TRIANGLE_LFO -> listOf(
+                AutomationPoint(0L, 0.12f),
+                AutomationPoint((safeLoop * 0.25f).toLong(), 0.90f),
+                AutomationPoint((safeLoop * 0.50f).toLong(), 0.12f),
+                AutomationPoint((safeLoop * 0.75f).toLong(), 0.90f),
+                AutomationPoint(safeLoop, 0.12f)
+            )
+            AutoCurvePreset.STUTTER_GATE -> {
+                val slices = (safeLoop / 48L).toInt().coerceIn(4, 32)
+                buildList {
+                    for (i in 0 until slices) {
+                        val t = i * 48L
+                        val high = i % 2 == 0
+                        add(AutomationPoint(t, if (high) 0.95f else 0.08f))
+                        add(AutomationPoint((t + 40L).coerceAtMost(safeLoop), if (high) 0.88f else 0.08f))
+                    }
+                }
+            }
         }
         val lane = AutomationLane(
             targetParam = targetParam,
             enabled = true,
             points = points,
-            lfoShape = if (preset == AutoCurvePreset.SINE_WAVE) AutomationLfoShape.SINE else AutomationLfoShape.NONE
+            lfoShape = when (preset) {
+                AutoCurvePreset.SINE_WAVE -> AutomationLfoShape.SINE
+                AutoCurvePreset.TRIANGLE_LFO -> AutomationLfoShape.TRIANGLE
+                else -> AutomationLfoShape.NONE
+            }
         )
         return UpsertAutomationLaneCommand(lane)
     }

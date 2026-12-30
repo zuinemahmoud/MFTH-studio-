@@ -190,6 +190,12 @@ data class MasterFxData(
 }
 
 @Serializable
+enum class PlaybackScope(val label: String) {
+    PATTERN("Pattern"),
+    SONG("Song")
+}
+
+@Serializable
 data class PulseForgeProject(
     val schemaVersion: Int = PROJECT_SCHEMA_VERSION,
     val id: String = "default-project",
@@ -207,10 +213,26 @@ data class PulseForgeProject(
     val automations: List<AutomationLane> = emptyList(),
     val mixer: List<MixerChannelData> = emptyList(),
     val masterFx: MasterFxData = MasterFxData(),
+    val songArrangement: List<String> = emptyList(),
+    val playbackScope: PlaybackScope = PlaybackScope.PATTERN,
     val updatedAtEpochMs: Long = 0L
 ) {
     val activePattern: PatternData
         get() = patterns.firstOrNull { it.id == activePatternId } ?: patterns.first()
+
+    fun patternById(patternId: String): PatternData? =
+        patterns.firstOrNull { it.id == patternId }
+
+    fun resolvedSongPatterns(): List<PatternData> {
+        val arranged = songArrangement.mapNotNull { id -> patternById(id) }
+        return if (arranged.isNotEmpty()) arranged else listOf(activePattern)
+    }
+
+    fun totalSongSteps(): Int =
+        resolvedSongPatterns().sumOf { it.stepCount.coerceIn(1, MAX_STEPS) }
+
+    fun totalSongBars(stepsPerBar: Int = 16): Int =
+        resolvedSongPatterns().sumOf { it.barsCount(stepsPerBar) }
 
     fun mixerFor(channelId: String): MixerChannelData =
         mixer.firstOrNull { it.channelId == channelId } ?: MixerChannelData(channelId = channelId)

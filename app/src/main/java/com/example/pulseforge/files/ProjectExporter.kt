@@ -5,10 +5,13 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.net.Uri
 import com.example.pulseforge.audio.PulseAudioEngine
 import com.example.pulseforge.model.DrumType
+import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.model.SampleBuffer
+import com.example.pulseforge.sequencer.SongRenderPlan
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -68,21 +71,40 @@ object ProjectExporter {
         return normalized.ifBlank { fallback }
     }
 
-    fun estimateDurationSeconds(project: PulseForgeProject, bars: Int = 2): Double {
+    fun estimateDurationSeconds(
+        project: PulseForgeProject,
+        bars: Int = 2,
+        renderSong: Boolean = false
+    ): Double {
+        if (renderSong && project.songArrangement.isNotEmpty()) {
+            return SongRenderPlan.estimateSongDurationSeconds(project)
+        }
         val steps = (bars.coerceIn(1, 8) * 16)
         val secPerStep = 60.0 / project.bpm.coerceIn(40f, 240f).toDouble() / 4.0
         val tail = if (project.masterFx.reverbEnabled || project.masterFx.delayEnabled) 0.45 else 0.05
         return (steps * secPerStep + tail).coerceIn(0.5, 45.0)
     }
 
-    fun estimateBytes(project: PulseForgeProject, format: ExportFormat, bars: Int = 2, sampleRate: Int = 48000): Long {
-        val frames = (estimateDurationSeconds(project, bars) * sampleRate).toLong()
+    fun estimateBytes(
+        project: PulseForgeProject,
+        format: ExportFormat,
+        bars: Int = 2,
+        sampleRate: Int = 48000,
+        renderSong: Boolean = false
+    ): Long {
+        val durSec = estimateDurationSeconds(project, bars, renderSong)
+        val frames = (durSec * sampleRate).toLong()
+        val effectiveBars = if (renderSong && project.songArrangement.isNotEmpty()) {
+            project.totalSongBars()
+        } else {
+            bars.coerceIn(1, 8)
+        }
         return when (format) {
             ExportFormat.WAV_16 -> 44L + frames * 4L
             ExportFormat.WAV_24 -> 44L + frames * 6L
             ExportFormat.FLAC -> 128L + frames * 4L
-            ExportFormat.M4A_AAC -> (estimateDurationSeconds(project, bars) * 24_000.0).toLong().coerceAtLeast(1024L)
-            ExportFormat.MIDI -> 256L + (project.channels.size * bars.coerceIn(1, 8) * 64L)
+            ExportFormat.M4A_AAC -> (durSec * 24_000.0).toLong().coerceAtLeast(1024L)
+            ExportFormat.MIDI -> 256L + (project.channels.size * effectiveBars * 64L)
             ExportFormat.MUSICXML -> 1200L + (project.activePattern.channelNotes.values.sumOf { it.size } * 180L)
             ExportFormat.PFORGE -> json.encodeToString(project).toByteArray(Charsets.UTF_8).size.toLong()
         }
@@ -106,8 +128,10 @@ object ProjectExporter {
         format: ExportFormat,
         bars: Int = 2,
         metadata: ExportMetadata = ExportMetadata(),
-        appVersion: String = "1.0"
+        appVersion: String = "1.0",
+        renderSong: Boolean = false
     ): String {
+        val isSong = renderSong && project.songArrangement.isNotEmpty()
         val obj = buildJsonObject {
             put("app", "PulseForge (MFTH Studio)")
             put("appVersion", appVersion)
@@ -115,11 +139,13 @@ object ProjectExporter {
             put("artist", metadata.artist.trim())
             put("format", format.name)
             put("extension", format.extension)
-            put("bars", bars.coerceIn(1, 8))
+            put("scope", if (isSong) PlaybackScope.SONG.name else PlaybackScope.PATTERN.name)
+            put("songSections", if (isSong) project.resolvedSongPatterns().size else 1)
+            put("bars", if (isSong) project.totalSongBars() else bars.coerceIn(1, 8))
             put("bpm", project.bpm.roundToInt())
             put("timeSignature", "${project.timeSignature.numerator}/${project.timeSignature.denominator}")
             put("swingPercent", (project.swing * 100f).roundToInt())
-            put("durationSeconds", (estimateDurationSeconds(project, bars) * 100.0).roundToInt() / 100.0)
+            put("durationSeconds", (estimateDurationSeconds(project, bars, renderSong) * 100.0).roundToInt() / 100.0)
             put("channelsCount", project.channels.size)
             put("sampleRateHz", 48000)
             put("exportedAtEpochMs", System.currentTimeMillis())
@@ -127,7 +153,16 @@ object ProjectExporter {
         return json.encodeToString(obj)
     }
 
-    fun renderProjectBuffer(project: PulseForgeProject, bars: Int = 2, sampleRate: Int = 48000): SampleBuffer {
+    fun renderProjectBuffer(
+        project: PulseForgeProject,
+        bars: Int = 2,
+        sampleRate: Int = 48000,
+        renderSong: Boolean = false
+    ): SampleBuffer {
+        if (renderSong && project.songArrangement.isNotEmpty()) {
+            val pcm = PulseAudioEngine.renderOfflineSong(project, sampleRate = sampleRate, blockSize = 256)
+            return SampleBuffer(sampleRate, 2, pcm)
+        }
         val steps = (bars.coerceIn(1, 8) * 16)
         val secPerStep = 60.0 / project.bpm.coerceIn(40f, 240f).toDouble() / 4.0
         val tail = if (project.masterFx.reverbEnabled || project.masterFx.delayEnabled) 0.45 else 0.05
@@ -141,15 +176,19 @@ object ProjectExporter {
         project: PulseForgeProject,
         format: ExportFormat,
         bars: Int = 2,
-        metadata: ExportMetadata = ExportMetadata()
+        metadata: ExportMetadata = ExportMetadata(),
+        renderSong: Boolean = false
     ): Result<ByteArray> = runCatching {
         val wavMeta = buildWavMetadata(project, metadata)
+        val midiBars = if (renderSong && project.songArrangement.isNotEmpty()) {
+            project.totalSongBars().coerceIn(1, 64)
+        } else bars
         when (format) {
-            ExportFormat.WAV_16 -> WavCodec.encodePcm16(renderProjectBuffer(project, bars), wavMeta)
-            ExportFormat.WAV_24 -> WavCodec.encodePcm24(renderProjectBuffer(project, bars), wavMeta)
-            ExportFormat.FLAC -> encodeFlacVerbatim(renderProjectBuffer(project, bars))
-            ExportFormat.M4A_AAC -> encodeM4aAac(context, renderProjectBuffer(project, bars))
-            ExportFormat.MIDI -> encodeMidiSmf(project, bars, includeMetadata = metadata.includeMetadata)
+            ExportFormat.WAV_16 -> WavCodec.encodePcm16(renderProjectBuffer(project, bars, renderSong = renderSong), wavMeta)
+            ExportFormat.WAV_24 -> WavCodec.encodePcm24(renderProjectBuffer(project, bars, renderSong = renderSong), wavMeta)
+            ExportFormat.FLAC -> encodeFlacVerbatim(renderProjectBuffer(project, bars, renderSong = renderSong))
+            ExportFormat.M4A_AAC -> encodeM4aAac(context, renderProjectBuffer(project, bars, renderSong = renderSong))
+            ExportFormat.MIDI -> encodeMidiSmf(project, midiBars, includeMetadata = metadata.includeMetadata)
             ExportFormat.MUSICXML -> encodeMusicXml(project, metadata).toByteArray(Charsets.UTF_8)
             ExportFormat.PFORGE -> json.encodeToString(project).toByteArray(Charsets.UTF_8)
         }
@@ -162,7 +201,8 @@ object ProjectExporter {
         context: Context,
         project: PulseForgeProject,
         bars: Int = 2,
-        metadata: ExportMetadata = ExportMetadata()
+        metadata: ExportMetadata = ExportMetadata(),
+        renderSong: Boolean = false
     ): Result<List<File>> = runCatching {
         val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val safeName = sanitizeFileName(project.name, fallback = "projet")
@@ -171,12 +211,47 @@ object ProjectExporter {
             val soloProj = project.copy(
                 channels = project.channels.map { it.copy(muted = it.id != ch.id, solo = it.id == ch.id) }
             )
-            val buf = renderProjectBuffer(soloProj, bars)
+            val buf = renderProjectBuffer(soloProj, bars, renderSong = renderSong)
             val stemFile = File(dir, "${safeName}_stem_${sanitizeFileName(ch.id, "ch")}.wav")
             WavCodec.writeWavAtomic(stemFile, buf, buildWavMetadata(project, metadata, stemName = ch.name))
             files += stemFile
         }
         files
+    }
+
+    /**
+     * Exports every channel individually as a 16-bit WAV stem directly into a persisted SAF folder.
+     */
+    fun exportStemsToFolder(
+        context: Context,
+        project: PulseForgeProject,
+        treeUri: Uri,
+        bars: Int = 2,
+        metadata: ExportMetadata = ExportMetadata(),
+        renderSong: Boolean = false
+    ): Result<List<Uri>> = runCatching {
+        val safeName = sanitizeFileName(project.name, fallback = "projet")
+        val uris = mutableListOf<Uri>()
+        for (ch in project.channels) {
+            val soloProj = project.copy(
+                channels = project.channels.map { it.copy(muted = it.id != ch.id, solo = it.id == ch.id) }
+            )
+            val buf = renderProjectBuffer(soloProj, bars, renderSong = renderSong)
+            val wavBytes = WavCodec.encodePcm16(
+                buf,
+                buildWavMetadata(project, metadata, stemName = ch.name)
+            )
+            val fileName = "${safeName}_stem_${sanitizeFileName(ch.id, "ch")}.wav"
+            val written = ExportFolderManager.writeFileToFolder(
+                context = context,
+                treeUri = treeUri,
+                fileName = fileName,
+                mimeType = "audio/wav",
+                bytes = wavBytes
+            ).getOrThrow()
+            uris += written
+        }
+        uris
     }
 
     // --- Pure Kotlin standards-compliant lossless FLAC encoder (verbatim subframes, 16-bit stereo) ---
@@ -430,7 +505,7 @@ object ProjectExporter {
         val ppq = PulseForgeProject.TICKS_PER_QUARTER
         val pattern = project.activePattern
         val loopTicks = (pattern.stepCount * PulseForgeProject.TICKS_PER_STEP)
-        val totalBars = bars.coerceIn(1, 8)
+        val totalBars = bars.coerceIn(1, 64)
         val totalRepeats = ((totalBars * 16) + pattern.stepCount - 1) / pattern.stepCount
 
         val tracks = mutableListOf<ByteArray>()

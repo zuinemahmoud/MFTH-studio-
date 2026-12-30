@@ -1,12 +1,13 @@
 package com.example.pulseforge.files
 
+import com.example.pulseforge.audio.MidiCcMapping
 import com.example.pulseforge.providers.AiRoutingMode
 import com.example.pulseforge.providers.ProviderConfig
 import com.example.ui.theme.StudioThemePreset
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-const val PORTABLE_PROFILE_SCHEMA = 1
+const val PORTABLE_PROFILE_SCHEMA = 2
 
 /**
  * Single-file portable user profile for MFTH Studio / PulseForge.
@@ -24,7 +25,9 @@ data class MfthPortableProfile(
     val autoSwitchAiMode: Boolean = true,
     val customSystemGuidance: String = "",
     val pinnedQuickActionIds: List<String> = emptyList(),
-    val nonSecretProviders: List<ProviderConfig> = emptyList()
+    val nonSecretProviders: List<ProviderConfig> = emptyList(),
+    val localLlmHost: String = "127.0.0.1",
+    val midiMappings: List<MidiCcMapping> = emptyList()
 )
 
 object PortableProfileManager {
@@ -62,7 +65,9 @@ object PortableProfileManager {
         autoSwitchAiMode: Boolean,
         customSystemGuidance: String,
         pinnedQuickActionOrder: List<String>,
-        providers: List<ProviderConfig>
+        providers: List<ProviderConfig>,
+        localLlmHost: String = "127.0.0.1",
+        midiMappings: List<MidiCcMapping> = emptyList()
     ): String {
         val sanitizedProviders = providers.map { p ->
             p.copy(
@@ -71,6 +76,8 @@ object PortableProfileManager {
                 cooldownUntilMs = 0L
             )
         }
+        val cleanHost = localLlmHost.trim().take(64).ifEmpty { "127.0.0.1" }
+        val cleanMappings = midiMappings.filter { it.cc in 0..127 }.distinctBy { it.cc }.sortedBy { it.cc }
         val profile = MfthPortableProfile(
             mfthStudioSchema = PORTABLE_PROFILE_SCHEMA,
             appId = "pulseforge",
@@ -82,7 +89,9 @@ object PortableProfileManager {
             autoSwitchAiMode = autoSwitchAiMode,
             customSystemGuidance = customSystemGuidance.take(800),
             pinnedQuickActionIds = pinnedQuickActionOrder.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-            nonSecretProviders = sanitizedProviders
+            nonSecretProviders = sanitizedProviders,
+            localLlmHost = cleanHost,
+            midiMappings = cleanMappings
         )
         return json.encodeToString(MfthPortableProfile.serializer(), profile)
     }
@@ -103,9 +112,13 @@ object PortableProfileManager {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
+        val safeHost = parsed.localLlmHost.trim().take(64).ifEmpty { "127.0.0.1" }
+        val safeMappings = parsed.midiMappings.filter { it.cc in 0..127 }.distinctBy { it.cc }.sortedBy { it.cc }
         parsed.copy(
             pinnedQuickActionIds = safeOrder,
-            nonSecretProviders = safeProviders
+            nonSecretProviders = safeProviders,
+            localLlmHost = safeHost,
+            midiMappings = safeMappings
         )
     }
 }

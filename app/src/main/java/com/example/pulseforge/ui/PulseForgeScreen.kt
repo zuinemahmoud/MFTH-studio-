@@ -147,6 +147,7 @@ fun PulseForgeScreen(
     val midiLastEvent by viewModel.midiLastEvent.collectAsStateWithLifecycle()
     val midiMappings by viewModel.midiMappings.collectAsStateWithLifecycle()
     val midiLearningTarget by viewModel.midiLearningTarget.collectAsStateWithLifecycle()
+    val activeSongSectionIndex by viewModel.activeSongSectionIndex.collectAsStateWithLifecycle()
     val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
 
     val catalog by aiViewModel.catalog.collectAsStateWithLifecycle()
@@ -379,6 +380,9 @@ fun PulseForgeScreen(
                     activeTab = PulseTab.SAMPLES
                 },
                 onOpenQuickAccess = { showQuickHub = true },
+                playbackScope = project.playbackScope,
+                songSectionCount = project.resolvedSongPatterns().size,
+                onTogglePlaybackScope = viewModel::togglePlaybackScope,
                 compact = isCompactHeight
             )
 
@@ -549,6 +553,16 @@ fun PulseForgeScreen(
                         onMasterVolumeChange = { viewModel.setMasterVolume(it) },
                         onStepCountChange = viewModel::setPatternStepCount,
                         onClearPattern = viewModel::clearActivePattern,
+                        activeSongSectionIndex = activeSongSectionIndex,
+                        onSelectPattern = viewModel::selectPattern,
+                        onDuplicatePattern = viewModel::duplicateActivePattern,
+                        onRenamePattern = viewModel::renamePattern,
+                        onDeletePattern = viewModel::deletePattern,
+                        onAddPatternToSong = viewModel::addPatternToSong,
+                        onRemoveSongSection = viewModel::removeSongSection,
+                        onMoveSongSection = viewModel::moveSongSection,
+                        onClearSongArrangement = viewModel::clearSongArrangement,
+                        onTogglePlaybackScope = viewModel::togglePlaybackScope,
                         currentStepProvider = { telemetry.currentStep },
                         isPlayingProvider = { telemetry.isPlaying },
                         onOpenContextualActions = { showContextualActions = true },
@@ -696,6 +710,10 @@ fun PulseForgeScreen(
                         onOpenExport = { showExportDialog = true },
                         currentTickProvider = { telemetry.currentTick },
                         onOpenContextualActions = { showContextualActions = true },
+                        canUndo = canUndo,
+                        canRedo = canRedo,
+                        onUndo = viewModel::undo,
+                        onRedo = viewModel::redo,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1151,7 +1169,9 @@ fun PulseForgeScreen(
                     autoSwitchAiMode = autoSwitchMode,
                     customSystemGuidance = customSystemGuidance,
                     pinnedQuickActionOrder = pinnedQuickOrder,
-                    providers = providers
+                    providers = providers,
+                    localLlmHost = localHostInput,
+                    midiMappings = midiMappings
                 )
             },
             onImportPortableProfileJson = { raw ->
@@ -1161,14 +1181,18 @@ fun PulseForgeScreen(
                     viewModel.setLowPowerMode(profile.lowPowerMode)
                     aiViewModel.setRoutingMode(AiRoutingMode.fromId(profile.routingModeId))
                     aiViewModel.setAutoSwitchMode(profile.autoSwitchAiMode)
+                    aiViewModel.updateLocalHostInput(profile.localLlmHost)
                     if (profile.customSystemGuidance.isNotBlank()) {
                         aiViewModel.setCustomSystemGuidance(profile.customSystemGuidance)
                     }
                     if (profile.pinnedQuickActionIds.isNotEmpty()) {
                         aiViewModel.setPinnedQuickActionOrder(profile.pinnedQuickActionIds)
                     }
+                    if (profile.midiMappings.isNotEmpty()) {
+                        viewModel.importMidiMappings(profile.midiMappings)
+                    }
                     aiViewModel.importNonSecretProviders(profile.nonSecretProviders)
-                    "Profil importé : thème ${profile.themeId}, ${profile.nonSecretProviders.size} profil(s) IA."
+                    "Profil importé : thème ${profile.themeId}, ${profile.nonSecretProviders.size} profil(s) IA, ${profile.midiMappings.size} MIDI CC, hôte ${profile.localLlmHost}."
                 }
             },
             onOpenWiki = { showInteractiveWiki = true },

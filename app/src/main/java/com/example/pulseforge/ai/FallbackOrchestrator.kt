@@ -311,6 +311,11 @@ class FallbackOrchestrator(
                                 if (retry404.statusCode in 200..299) {
                                     val p404 = parser.parseProposal(retry404.body, project, sourceLabel = "${prov.name} · $newModel")
                                     if (p404.isSuccess) {
+                                        prov = prov.copy(
+                                            lastLatencyMs = retry404.latencyMs,
+                                            lastError = null
+                                        )
+                                        mutableProviders[idx] = prov
                                         return FallbackAttemptResult(
                                             proposal = p404.getOrThrow(),
                                             usedProviderId = prov.id,
