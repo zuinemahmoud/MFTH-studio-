@@ -84,6 +84,7 @@ data class QuickNavTarget(
 fun QuickAccessHubDialog(
     activeTheme: StudioThemePreset,
     bpm: Float,
+    samplesCount: Int = 60,
     onSelectTheme: (StudioThemePreset) -> Unit,
     onSetBpmPreset: (Float) -> Unit,
     onTriggerQuickAction: (QuickActionDef) -> Unit,
@@ -104,7 +105,7 @@ fun QuickAccessHubDialog(
     val navTargets = listOf(
         QuickNavTarget("rack", "Rack", Icons.Filled.GridView),
         QuickNavTarget("mixer", "Mixeur", Icons.Filled.Tune),
-        QuickNavTarget("samples", "Samples (60)", Icons.Filled.AudioFile),
+        QuickNavTarget("samples", "Samples ($samplesCount)", Icons.Filled.AudioFile),
         QuickNavTarget("auto", "Auto", Icons.Filled.Timeline),
         QuickNavTarget("live", "Live", Icons.Filled.Bolt),
         QuickNavTarget("score", "Partition", Icons.Filled.MusicNote),
@@ -276,6 +277,8 @@ fun QuickAccessHubDialog(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(48.dp)
+                                .testTag("bpm_preset_${presetBpm.toInt()}")
+                                .clickable { onSetBpmPreset(presetBpm) }
                                 .padding(vertical = 4.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (active) palette.secondary else palette.surface)
@@ -284,9 +287,7 @@ fun QuickAccessHubDialog(
                                     if (active) palette.secondary else palette.border,
                                     RoundedCornerShape(8.dp)
                                 )
-                                .clickable { onSetBpmPreset(presetBpm) }
-                                .padding(horizontal = 12.dp)
-                                .testTag("bpm_preset_${presetBpm.toInt()}"),
+                                .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -312,16 +313,16 @@ fun QuickAccessHubDialog(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(48.dp)
-                                .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.surfaceElevated)
-                                .border(1.dp, palette.secondary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .testTag("hub_qa_${action.id}")
                                 .clickable {
                                     onTriggerQuickAction(action)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 10.dp)
-                                .testTag("hub_qa_${action.id}"),
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.surfaceElevated)
+                                .border(1.dp, palette.secondary.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -348,16 +349,16 @@ fun QuickAccessHubDialog(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(48.dp)
-                                .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.primary.copy(alpha = 0.14f))
-                                .border(1.dp, palette.primary.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .testTag("hub_chain_${chain.id}")
                                 .clickable {
                                     onRunChainPreset(chain)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 10.dp)
-                                .testTag("hub_chain_${chain.id}"),
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.primary.copy(alpha = 0.14f))
+                                .border(1.dp, palette.primary.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -383,16 +384,16 @@ fun QuickAccessHubDialog(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .height(48.dp)
-                                .padding(vertical = 4.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.surface)
-                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                .testTag("hub_nav_${target.id}")
                                 .clickable {
                                     onNavigateTab(target.id)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 10.dp)
-                                .testTag("hub_nav_${target.id}"),
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -535,133 +536,5 @@ private fun SectionLabel(title: String, icon: ImageVector, color: androidx.compo
                 letterSpacing = 0.8.sp
             )
         )
-    }
-}
-
-@Composable
-fun QuickHelpDialog(
-    onDismiss: () -> Unit,
-    onOpenAi: () -> Unit
-) {
-    val palette = LocalStudioPalette.current
-    val tips = listOf(
-        "Appui court / long sur un pas" to "Appui court active ou coupe un pas. Appui long ouvre la vélocité (0-127) et la probabilité (0-100 %).",
-        "Actions rapides contextuelles" to "Utilisez le bouton « Actions » à droite des onglets pour afficher des raccourcis dédiés à l'onglet actif (Rack, Mixeur, Auto, Partition, IA…).",
-        "Rack & Piano Roll en Canvas" to "Grille et tête de lecture dessinées en Canvas pour une fluidité optimale, avec bascule instantanée Piano Roll ↔ Portée.",
-        "Mixeur & Automations rapides" to "6 presets Mixeur en 1 tap (Punchy, Chaleureux, Stéréo Large, Club & Sub, Clarté, Neutre) et 5 courbes d'automation génératives.",
-        "11 Thèmes studio en direct" to "Touchez le bouton IA ou l’éclair ⚡ pour basculer entre les 11 ambiances, dont Clair Studio haute lisibilité en plein jour.",
-        "Assistant IA & Recettes chaînées" to "Filtrez les idées par mot-clé ou lancez une recette chaînée (groove + basse + mix + filtre) annulable en 1 seul Undo.",
-        "Diagnostic & Test 5 min" to "Touchez le vumètre pour tester le sinus 440 Hz, choisir Stable / Faible latence et lancer le test de charge de 5 minutes."
-    )
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val maxH = (maxHeight - 16.dp).coerceAtLeast(260.dp)
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = palette.console,
-                modifier = Modifier
-                    .fillMaxWidth(0.94f)
-                    .widthIn(max = 720.dp)
-                    .heightIn(max = maxH)
-                    .border(1.5.dp, palette.secondary.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
-            ) {
-                Column(
-                    modifier = Modifier
-                        .padding(14.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = null,
-                            tint = palette.secondary
-                        )
-                        Text(
-                            text = "Guide rapide PulseForge",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Filled.Close, contentDescription = "Fermer", tint = palette.textSecondary)
-                    }
-                }
-
-                tips.forEach { (title, desc) ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.surface)
-                            .border(1.dp, palette.borderSubtle, RoundedCornerShape(10.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = palette.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        Text(
-                            text = desc,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = palette.textSecondary,
-                                fontSize = 12.sp
-                            )
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            onOpenAi()
-                        },
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.primary)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Ouvrir l’IA", color = palette.primary)
-                    }
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = palette.secondary,
-                            contentColor = palette.background
-                        ),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Text("Compris", fontWeight = FontWeight.Bold)
-                    }
-                }
-                }
-            }
-        }
     }
 }

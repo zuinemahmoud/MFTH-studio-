@@ -208,6 +208,24 @@ object StudioPresets {
             mixerPreset = MixerConsolePreset.DUB_CAVE,
             includeFilterAutomation = true,
             includeFill = false
+        ),
+        AiChainPreset(
+            id = "chain_phonk_drift",
+            label = "Phonk Drift",
+            subtitle = "130 BPM + 808 saturée + Bande Lo-Fi + Fill",
+            stylePrompt = "Fais un beat phonk drift lourd à 130 BPM avec 808 et rimshot cowbell",
+            mixerPreset = MixerConsolePreset.LOFI_TAPE,
+            includeFilterAutomation = false,
+            includeFill = true
+        ),
+        AiChainPreset(
+            id = "chain_neosoul_rhodes",
+            label = "Neo-Soul Swing",
+            subtitle = "88 BPM + Accords Maj9 + Chaleureux + Filtre",
+            stylePrompt = "Fais un groove neo-soul à 88 BPM avec accords Maj9 chaleureux",
+            mixerPreset = MixerConsolePreset.WARM_BUS,
+            includeFilterAutomation = true,
+            includeFill = false
         )
     )
 

@@ -129,7 +129,7 @@ class ExportPresetsScoresOpenSamplesTest {
     @Test
     fun enrichedPresets_haveUniqueIdsNamesAndApplyCleanly() {
         val seeds = UserPresetRepository.builtInSeeds()
-        assertTrue("Expected at least 16 built-in presets, got ${seeds.size}", seeds.size >= 16)
+        assertTrue("Expected at least 23 built-in presets, got ${seeds.size}", seeds.size >= 23)
         assertEquals("Preset IDs must be unique", seeds.size, seeds.map { it.id }.toSet().size)
         assertEquals("Preset names must be unique", seeds.size, seeds.map { it.name.lowercase() }.toSet().size)
         assertEquals(
@@ -147,12 +147,12 @@ class ExportPresetsScoresOpenSamplesTest {
             val next = StudioPresets.buildAutomationCurveCommand("master.filterCutoff", 384L, curve).apply(project)
             assertTrue("Automation lane points should be non-empty for $curve", next.automations.first().points.isNotEmpty())
         }
-        assertTrue("Expected >= 15 AI chain presets", StudioPresets.aiChainPresets.size >= 15)
+        assertTrue("Expected >= 18 AI chain presets", StudioPresets.aiChainPresets.size >= 18)
     }
 
     @Test
     fun scoreTemplatesAndScales_produceValidBoundedNotes() {
-        assertTrue(ScoreTemplateLibrary.templates.size >= 10)
+        assertTrue("Expected >= 20 score templates", ScoreTemplateLibrary.templates.size >= 20)
         assertEquals(
             ScoreTemplateLibrary.templates.size,
             ScoreTemplateLibrary.templates.map { it.id }.toSet().size
@@ -189,7 +189,7 @@ class ExportPresetsScoresOpenSamplesTest {
 
     @Test
     fun openSampleCatalogAndUrlValidation_enforceSafetyAndMetadata() {
-        assertTrue(OpenSampleCatalog.libraries.size >= 6)
+        assertTrue("Expected >= 12 open sample libraries", OpenSampleCatalog.libraries.size >= 12)
         OpenSampleCatalog.libraries.forEach { lib ->
             assertTrue("Library URL must be HTTPS: ${lib.url}", lib.url.startsWith("https://"))
             assertTrue("Library license must be non-blank", lib.licenseBadge.isNotBlank())

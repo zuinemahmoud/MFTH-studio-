@@ -137,7 +137,10 @@ object QuickActionsRegistry {
         QuickActionDef("ai_auto", "IA Automations", QuickActionKind.AI, "Ajoute des courbes d'automation expressives de filtre sur la mesure"),
         QuickActionDef("ai_hat_roll", "IA Rolls Hats", QuickActionKind.AI, "Ajoute des roulements rapides de charlestons et ghost notes subtiles"),
         QuickActionDef("ai_clean_groove", "IA Groove Épuré", QuickActionKind.AI, "Simplifie la batterie pour un groove minimaliste et percutant"),
-        QuickActionDef("ai_sound", "IA Son", QuickActionKind.AI, "Conçois un patch synthé lead cyber brillant et punchy via set_synth_preset")
+        QuickActionDef("ai_sound", "IA Son", QuickActionKind.AI, "Conçois un patch synthé lead cyber brillant et punchy via set_synth_preset"),
+        QuickActionDef("ai_ukgarage", "IA UK Garage", QuickActionKind.AI, "Fais un beat UK garage 2-step à 132 BPM avec rimshot syncopé et orgue"),
+        QuickActionDef("ai_phonk", "IA Phonk", QuickActionKind.AI, "Fais un beat phonk drift à 130 BPM avec 808 lourde et cowbell rimshot"),
+        QuickActionDef("ai_neosoul", "IA Neo-Soul", QuickActionKind.AI, "Fais un groove neo-soul à 88 BPM avec swing Dilla et accords Maj9")
     )
 
     val defaultPinnedOrder: List<String> = listOf(

@@ -226,7 +226,11 @@ internal fun ChannelRackRow(
             }
         }
 
-        Box(
+    val latestSteps by androidx.compose.runtime.rememberUpdatedState(steps)
+    val latestOnToggle by androidx.compose.runtime.rememberUpdatedState(onToggleStep)
+    val latestOnLongPress by androidx.compose.runtime.rememberUpdatedState(onLongPressStep)
+
+    Box(
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(scrollState)
@@ -235,18 +239,18 @@ internal fun ChannelRackRow(
                 modifier = Modifier
                     .width(totalMatrixWidth)
                     .height(cellHeight)
-                    .pointerInput(channel.id, stepCount, steps, pitchPx) {
+                    .pointerInput(channel.id, stepCount, pitchPx) {
                         detectTapGestures(
                             onTap = { offset ->
                                 val idx = (offset.x / pitchPx).toInt().coerceIn(0, stepCount - 1)
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleStep(idx)
+                                latestOnToggle(idx)
                             },
                             onLongPress = { offset ->
                                 val idx = (offset.x / pitchPx).toInt().coerceIn(0, stepCount - 1)
-                                val st = steps.getOrNull(idx) ?: StepData()
+                                val st = latestSteps.getOrNull(idx) ?: StepData()
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPressStep(idx, st)
+                                latestOnLongPress(idx, st)
                             }
                         )
                     }

@@ -144,10 +144,48 @@ object SmartSuggestionEngine {
             out += ContextualAiSuggestion(
                 id = "sug_open_presets",
                 title = "Explorer la bibliothèque de presets",
-                subtitle = "Chargez Amapiano, Dub, DnB ou Funk en un tap ou sauvegardez vos favoris.",
+                subtitle = "Chargez UK Garage, Phonk, Neo-Soul, Dub ou DnB en un tap.",
                 badge = "Bibliothèque · Undo",
                 kind = SuggestionKind.OPEN_PRESETS,
                 payload = "presets"
+            )
+        }
+
+        if (project.songArrangement.isEmpty() && project.patterns.size >= 2) {
+            out += ContextualAiSuggestion(
+                id = "sug_song_arrange",
+                title = "Structurer vos ${project.patterns.size} patterns en Morceau",
+                subtitle = "Enchaînez Couplet et Refrain dans la piste d'arrangement ou via l'IA.",
+                badge = aiModeLabel,
+                kind = SuggestionKind.AI_PROMPT,
+                payload = "ai_arrange"
+            )
+        }
+
+        val hasEmptySynth = project.channels.any {
+            it.kind == com.example.pulseforge.model.ChannelKind.POLY_SYNTH &&
+                project.activePattern.channelNotes[it.id].isNullOrEmpty()
+        }
+        if (hasEmptySynth && activeTabId != "score") {
+            out += ContextualAiSuggestion(
+                id = "sug_fill_synth",
+                title = "Composer sur votre piste synthé (${project.key.scale})",
+                subtitle = "Une piste polyphonique n'a pas encore de notes sur ce pattern.",
+                badge = aiModeLabel,
+                kind = SuggestionKind.AI_PROMPT,
+                payload = "ai_melody"
+            )
+        }
+
+        val mutedCount = project.channels.count { it.muted }
+        if (mutedCount >= 3 && activeTabId != "live") {
+            out += ContextualAiSuggestion(
+                id = "sug_many_muted",
+                title = "$mutedCount pistes sont muettes",
+                subtitle = "Rééquilibrez le mix automatiquement ou réactivez vos pistes.",
+                badge = aiModeLabel,
+                kind = SuggestionKind.AI_PROMPT,
+                payload = "ai_automix"
             )
         }
 

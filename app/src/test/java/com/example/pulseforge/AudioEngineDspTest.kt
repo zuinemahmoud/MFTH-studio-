@@ -2,9 +2,15 @@ package com.example.pulseforge
 
 import com.example.pulseforge.audio.AudioCommandQueue
 import com.example.pulseforge.audio.PulseAudioEngine
+import com.example.pulseforge.model.ChannelData
+import com.example.pulseforge.model.ChannelKind
 import com.example.pulseforge.model.DrumType
+import com.example.pulseforge.model.NoteEvent
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.sequencer.PatternSnapshot
 import com.example.pulseforge.synth.DrumVoicePool
+import com.example.pulseforge.synth.PolySynthVoicePool
+import com.example.pulseforge.synth.SynthParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,5 +103,81 @@ class AudioEngineDspTest {
         }
         assertTrue("Rendered beat must contain audio (peak=$maxAbs)", maxAbs > 0.1f)
         assertTrue("Master limiter must keep output <= 1.0 (peak=$maxAbs)", maxAbs <= 1.0f)
+    }
+
+    @Test
+    fun `poly synth osc2 triangle renders finite symmetric waveform without phase bug`() {
+        val pool = PolySynthVoicePool(maxVoices = 8, sampleRate = 48000f)
+        val params = SynthParams(
+            osc1Wave = "triangle",
+            osc2Wave = "triangle",
+            cutoffHz = 12000f,
+            resonance = 0.1f,
+            attackSec = 0.002f,
+            decaySec = 0.2f,
+            sustain = 0.9f,
+            releaseSec = 0.1f
+        )
+        pool.noteOn(60, 0.95f, 1.0f, 0f, params)
+        val buf = FloatArray(4800 * 2)
+        pool.renderAdditive(buf, 0, 4800, params)
+        var minVal = Float.MAX_VALUE
+        var maxVal = -Float.MAX_VALUE
+        for (i in 400 until buf.size step 2) {
+            val s = buf[i]
+            assertTrue("Sample must be finite", s.isFinite())
+            if (s < minVal) minVal = s
+            if (s > maxVal) maxVal = s
+        }
+        assertTrue("Positive excursion must be audible ($maxVal)", maxVal > 0.05f)
+        assertTrue("Negative excursion must be audible without asymmetric DC offset ($minVal)", minVal < -0.05f)
+    }
+
+    @Test
+    fun `melodic channelNotes and POLY_SYNTH channel render non-silent audio offline`() {
+        val leadCh = ChannelData(
+            id = "melody",
+            name = "Lead Synth",
+            drumType = DrumType.KICK,
+            kind = ChannelKind.POLY_SYNTH,
+            volume = 0.95f,
+            colorHex = 0xFF39D2C0L
+        )
+        val base = PulseForgeProject.createDefault()
+        // Silence drums and verify melodic POLY_SYNTH notes alone produce bounded audible sound
+        val silentPattern = base.activePattern.copy(
+            channelSteps = emptyMap(),
+            channelNotes = mapOf(
+                "melody" to listOf(
+                    NoteEvent(midiNote = 60, startTick = 0L, durationTicks = 144L, velocity = 115),
+                    NoteEvent(midiNote = 67, startTick = 144L, durationTicks = 144L, velocity = 110)
+                )
+            )
+        )
+        val melodicOnly = base.copy(
+            channels = base.channels + leadCh,
+            patterns = listOf(silentPattern),
+            activePatternId = silentPattern.id
+        )
+        val snapshot = PatternSnapshot.fromProject(melodicOnly)
+        assertTrue("Snapshot should compile melodic track", snapshot.noteTrackCount >= 1)
+        assertEquals(2, snapshot.noteCount)
+
+        val rendered = PulseAudioEngine.renderOffline(melodicOnly, totalFrames = 48000, sampleRate = 48000)
+        var peak = 0f
+        for (s in rendered) {
+            assertTrue(s.isFinite())
+            val a = abs(s)
+            if (a > peak) peak = a
+        }
+        assertTrue("Melodic synth notes must render audible output (peak=$peak)", peak > 0.05f)
+        assertTrue("Limiter keeps peak <= 1.0 ($peak)", peak <= 1.0f)
+
+        val queue = AudioCommandQueue(16)
+        val slot = AudioCommandQueue.CommandSlot()
+        assertTrue(queue.enqueue(AudioCommandQueue.CMD_TRIGGER_NOTE, a0 = 64, a1 = 10000, fa0 = 0.9f, fa1 = 0.85f))
+        assertTrue(queue.pollInto(slot))
+        assertEquals(AudioCommandQueue.CMD_TRIGGER_NOTE, slot.type)
+        assertEquals(64, slot.arg0)
     }
 }

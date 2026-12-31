@@ -115,6 +115,7 @@ class AiActionParser(
         val summaries = mutableListOf<String>()
         val rejected = mutableListOf<String>()
         val defaultPatternId = project.activePatternId
+        val createdPatternSteps = mutableMapOf<String, Int>()
 
         for ((index, element) in actionsArray.withIndex()) {
             val obj = element as? JsonObject
@@ -155,6 +156,11 @@ class AiActionParser(
                     val bars = (obj["bars"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 4)
                     val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                         .ifEmpty { pid.uppercase() }
+                    createdPatternSteps[pid] = when (bars) {
+                        1 -> 16
+                        2 -> 32
+                        else -> 64
+                    }
                     commands.add(CreatePatternCommand(pid, name, bars, setActive = true))
                     summaries.add("Pattern '$pid' (${bars} mes.)")
                 }
@@ -172,7 +178,9 @@ class AiActionParser(
                     if (chId.isEmpty() || stepsElem == null) {
                         rejected.add("set_steps incomplet (channel/steps requis)")
                     } else {
-                        val stepCount = project.patterns.firstOrNull { it.id == pid }?.stepCount ?: 16
+                        val stepCount = createdPatternSteps[pid]
+                            ?: project.patterns.firstOrNull { it.id == pid }?.stepCount
+                            ?: 16
                         val parsedSteps = parseStepsArray(stepsElem, stepCount)
                         commands.add(SetChannelStepsCommand(pid, chId, parsedSteps))
                         val activeCount = parsedSteps.count { it.active }
@@ -415,6 +423,13 @@ Actions autorisées :
                 put("key", "${project.key.rootMidi} ${project.key.scale}")
                 put("activePattern", pat.id)
                 put("steps", pat.stepCount)
+                put("playbackScope", project.playbackScope.name)
+                if (project.songArrangement.isNotEmpty()) {
+                    put("songArrangement", buildJsonArray {
+                        project.songArrangement.take(16).forEach { add(JsonPrimitive(it)) }
+                    })
+                }
+                val mappedIds = project.channels.map { it.id }.toSet()
                 put("channels", buildJsonArray {
                     project.channels.forEach { ch ->
                         add(buildJsonObject {
@@ -436,6 +451,28 @@ Actions autorisées :
                         })
                     }
                 })
+                val extraMelodic = pat.channelNotes.filterKeys { it !in mappedIds && pat.channelNotes[it]?.isNotEmpty() == true }
+                if (extraMelodic.isNotEmpty()) {
+                    put("melodicTracks", buildJsonArray {
+                        extraMelodic.forEach { (id, list) ->
+                            add(buildJsonObject {
+                                put("id", id)
+                                put("noteCount", list.size)
+                            })
+                        }
+                    })
+                }
+                if (project.automations.isNotEmpty()) {
+                    put("automations", buildJsonArray {
+                        project.automations.take(8).forEach { lane ->
+                            add(buildJsonObject {
+                                put("target", lane.targetParam)
+                                put("points", lane.points.size)
+                                put("enabled", lane.enabled)
+                            })
+                        }
+                    })
+                }
                 if (telemetry != null) {
                     put("meters", buildJsonObject {
                         put("peakL", (telemetry.peakLeft * 100).toInt() / 100.0)

@@ -306,13 +306,8 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         commandManager.redo()
     }
 
-    fun toggleMetronome() {
-        execute(SetMetronomeCommand(!project.value.metronomeEnabled))
-    }
-
-    fun setBpm(bpm: Float, recordUndo: Boolean = true) {
-        execute(SetTempoCommand(bpm), recordUndo)
-    }
+    fun toggleMetronome() = execute(SetMetronomeCommand(!project.value.metronomeEnabled))
+    fun setBpm(bpm: Float, recordUndo: Boolean = true) = execute(SetTempoCommand(bpm), recordUndo)
 
     fun adjustBpm(delta: Float) {
         setBpm(project.value.bpm + delta)
@@ -437,7 +432,21 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun auditionChannel(channel: ChannelData, velocity: Float = 0.92f) {
-        engine.triggerDrum(channel.drumType, velocity, channel.volume, channel.pan)
+        if (channel.kind == com.example.pulseforge.model.ChannelKind.POLY_SYNTH) {
+            auditionNote(if ("bass" in channel.id.lowercase()) 45 else 60, channel.id, velocity)
+        } else {
+            engine.triggerDrum(channel.drumType, velocity, channel.volume, channel.pan)
+        }
+    }
+
+    fun auditionNote(midiNote: Int, channelId: String = "melody", velocity: Float = 0.88f) {
+        val proj = project.value
+        val trackIdx = proj.channels.filter {
+            it.kind == com.example.pulseforge.model.ChannelKind.POLY_SYNTH ||
+                proj.activePattern.channelNotes.containsKey(it.id)
+        }.indexOfFirst { it.id == channelId }
+        val ch = proj.channels.firstOrNull { it.id == channelId }
+        engine.triggerNote(midiNote, velocity, ch?.volume ?: 0.85f, ch?.pan ?: 0f, trackIdx)
     }
 
     fun renameProject(name: String) {
@@ -450,64 +459,31 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
 
     // --- Phase 4: Mixer, FX & Send Buses ---
 
-    fun updateMixerChannel(
-        channelId: String,
-        recordUndo: Boolean = false,
-        transform: (MixerChannelData) -> MixerChannelData
-    ) {
+    fun updateMixerChannel(channelId: String, recordUndo: Boolean = false, transform: (MixerChannelData) -> MixerChannelData) =
         execute(UpdateMixerChannelCommand(channelId, transform), recordUndo)
-    }
 
-    fun resetMixerChannel(channelId: String) {
-        execute(ResetMixerChannelCommand(channelId), recordUndo = true)
-    }
+    fun resetMixerChannel(channelId: String) = execute(ResetMixerChannelCommand(channelId), recordUndo = true)
 
-    fun updateMasterFx(
-        recordUndo: Boolean = false,
-        transform: (MasterFxData) -> MasterFxData
-    ) {
+    fun updateMasterFx(recordUndo: Boolean = false, transform: (MasterFxData) -> MasterFxData) =
         execute(UpdateMasterFxCommand(transform), recordUndo)
-    }
 
     // --- Phase 4: Automations & Live Recording ---
 
-    fun setRecordingAutomation(armed: Boolean) {
-        _recordingAutomation.value = armed
-    }
-
-    fun toggleRecordingAutomation() {
-        _recordingAutomation.value = !_recordingAutomation.value
-    }
+    fun setRecordingAutomation(armed: Boolean) { _recordingAutomation.value = armed }
+    fun toggleRecordingAutomation() { _recordingAutomation.value = !_recordingAutomation.value }
 
     fun recordAutomationIfArmed(targetParam: String, normalizedValue: Float) {
         if (!_recordingAutomation.value || !engine.isPlaying) return
         val loopTicks = (project.value.activePattern.stepCount * PulseForgeProject.TICKS_PER_STEP).toLong().coerceAtLeast(24L)
         val tick = (engine.currentTick.toLong() % loopTicks + loopTicks) % loopTicks
-        execute(
-            RecordAutomationPointCommand(
-                targetParam = targetParam,
-                tick = tick,
-                normalizedValue = normalizedValue
-            ),
-            recordUndo = false
-        )
+        execute(RecordAutomationPointCommand(targetParam, tick, normalizedValue), recordUndo = false)
     }
 
-    fun upsertAutomationLane(lane: AutomationLane, recordUndo: Boolean = true) {
-        execute(UpsertAutomationLaneCommand(lane), recordUndo)
-    }
-
-    fun deleteAutomationLane(targetParam: String) {
-        execute(DeleteAutomationLaneCommand(targetParam), recordUndo = true)
-    }
-
-    fun clearAutomationLane(targetParam: String) {
-        execute(ClearAutomationLaneCommand(targetParam), recordUndo = true)
-    }
-
-    fun toggleAutomationLaneEnabled(targetParam: String, enabled: Boolean) {
+    fun upsertAutomationLane(lane: AutomationLane, recordUndo: Boolean = true) = execute(UpsertAutomationLaneCommand(lane), recordUndo)
+    fun deleteAutomationLane(targetParam: String) = execute(DeleteAutomationLaneCommand(targetParam), recordUndo = true)
+    fun clearAutomationLane(targetParam: String) = execute(ClearAutomationLaneCommand(targetParam), recordUndo = true)
+    fun toggleAutomationLaneEnabled(targetParam: String, enabled: Boolean) =
         execute(ToggleAutomationLaneEnabledCommand(targetParam, enabled), recordUndo = true)
-    }
 
     // --- Phase 6: Live Performance FX & Hardware MIDI ---
 

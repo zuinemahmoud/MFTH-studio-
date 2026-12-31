@@ -191,7 +191,8 @@ internal fun ChannelFxDialog(
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .height(36.dp)
+                                        .height(48.dp)
+                                        .padding(vertical = 6.dp)
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(if (selected) palette.primary.copy(alpha = 0.25f) else palette.surfaceElevated)
                                         .border(1.dp, if (selected) palette.primary else palette.borderSubtle, RoundedCornerShape(6.dp))
@@ -297,7 +298,8 @@ internal fun ChannelFxDialog(
                                 Box(
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
-                                        .height(34.dp)
+                                        .height(48.dp)
+                                        .padding(vertical = 6.dp)
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(if (selected) palette.positive.copy(alpha = 0.22f) else palette.surfaceElevated)
                                         .border(1.dp, if (selected) palette.positive else palette.borderSubtle, RoundedCornerShape(6.dp))
@@ -453,7 +455,7 @@ internal fun FxSliderCell(
                 activeTrackColor = color,
                 inactiveTrackColor = palette.border
             ),
-            modifier = Modifier.height(28.dp)
+            modifier = Modifier.minimumInteractiveComponentSize()
         )
     }
 }

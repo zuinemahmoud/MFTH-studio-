@@ -287,6 +287,86 @@ object LocalAlgorithmicGenerator {
                     NoteEvent(39, 336, 36, 104)
                 )
             )
+            low.contains("uk garage") || low.contains("garage") || low.contains("2-step") || low.contains("2 step") -> styleBeat(
+                label = "Secours local : UK Garage 2-Step (132 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 132f,
+                swing = 0.22f,
+                kick = listOf(0, 6, 10),
+                snare = listOf(4, 12),
+                clap = listOf(4, 12),
+                chat = listOf(2, 3, 6, 7, 10, 11, 14, 15),
+                ohat = listOf(6, 14),
+                rim = listOf(2, 7, 9, 15),
+                bassNotes = listOf(
+                    NoteEvent(36, 0, 36, 112),
+                    NoteEvent(39, 72, 24, 102),
+                    NoteEvent(43, 144, 48, 108),
+                    NoteEvent(41, 240, 48, 106),
+                    NoteEvent(39, 312, 36, 98)
+                ),
+                project = project
+            )
+            low.contains("phonk") -> styleBeat(
+                label = "Secours local : Phonk Drift 808 (130 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 130f,
+                swing = 0.08f,
+                kick = listOf(0, 3, 6, 10, 14),
+                snare = listOf(4, 12),
+                clap = listOf(4, 12),
+                chat = (0 until 16).filter { it % 2 == 0 || it == 13 || it == 15 },
+                ohat = listOf(6, 14),
+                rim = listOf(0, 3, 6, 8, 10, 12, 14),
+                bassNotes = listOf(
+                    NoteEvent(36, 0, 72, 122),
+                    NoteEvent(36, 96, 48, 114),
+                    NoteEvent(39, 192, 72, 118),
+                    NoteEvent(37, 288, 72, 116)
+                ),
+                project = project
+            )
+            low.contains("neo-soul") || low.contains("neosoul") || low.contains("dilla") -> styleBeat(
+                label = "Secours local : Groove Neo-Soul (88 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 88f,
+                swing = 0.30f,
+                kick = listOf(0, 5, 10, 15),
+                snare = listOf(4, 12),
+                clap = listOf(12),
+                chat = listOf(0, 2, 4, 6, 8, 10, 12, 14),
+                ohat = listOf(14),
+                rim = listOf(3, 9, 11),
+                bassNotes = listOf(
+                    NoteEvent(41, 0, 72, 104),
+                    NoteEvent(43, 144, 48, 98),
+                    NoteEvent(40, 240, 72, 102),
+                    NoteEvent(36, 336, 36, 94)
+                ),
+                project = project
+            )
+            low.contains("ambient") -> styleBeat(
+                label = "Secours local : Ambient Spatial (74 BPM)",
+                pid = pid,
+                stepsCount = stepsCount,
+                bpm = 74f,
+                swing = 0.14f,
+                kick = listOf(0, 10),
+                snare = listOf(8),
+                clap = emptyList(),
+                chat = listOf(4, 12),
+                ohat = listOf(14),
+                rim = listOf(6),
+                bassNotes = listOf(
+                    NoteEvent(48, 0, 96, 84),
+                    NoteEvent(55, 144, 96, 80),
+                    NoteEvent(51, 264, 96, 86)
+                ),
+                project = project
+            )
             low.contains("roll") || low.contains("roulement") -> {
                 val chatSteps = List(stepsCount) { i ->
                     val isRoll = (i % 16) in listOf(6, 7, 11, 13, 14, 15)
@@ -344,6 +424,14 @@ object LocalAlgorithmicGenerator {
                 sourceLabel = "Secours algorithmique local",
                 usedLocalFallback = true
             )
+            low.contains("arrange") || low.contains("structure") || low.contains("couplet") || low.contains("refrain") ->
+                LocalMelodicPatterns.buildArrangeProposal(project)
+            low.contains("accord") || low.contains("chord") || low.contains("progression") ->
+                LocalMelodicPatterns.buildChordsProposal(project)
+            low.contains("mélodie") || low.contains("melodie") || low.contains("melody") || low.contains("lead") ->
+                LocalMelodicPatterns.buildMelodyProposal(project)
+            low.contains("basse") || low.contains("bass") ->
+                LocalMelodicPatterns.buildBassProposal(project)
             low.contains("mix") -> ParsedAiProposal(
                 resume = "Secours local : Équilibre Auto-Mix batterie",
                 commands = listOf(
@@ -386,7 +474,8 @@ object LocalAlgorithmicGenerator {
         chat: List<Int>,
         ohat: List<Int>,
         rim: List<Int>,
-        bassNotes: List<NoteEvent> = emptyList()
+        bassNotes: List<NoteEvent> = emptyList(),
+        project: PulseForgeProject? = null
     ): ParsedAiProposal {
         fun build(indices: List<Int>, baseVel: Float): List<StepData> {
             return List(stepsCount) { i ->
@@ -411,8 +500,11 @@ object LocalAlgorithmicGenerator {
             "6 canaux batterie programmés"
         )
         if (bassNotes.isNotEmpty()) {
-            cmds.add(AddNotesBatchCommand(pid, "bass", bassNotes, replaceExisting = true))
-            summaries.add("${bassNotes.size} notes de basse ajoutées")
+            val adaptedBass = if (project != null) {
+                bassNotes.map { ev -> ev.copy(midiNote = LocalMelodicPatterns.adaptToProjectKey(ev.midiNote, project)) }
+            } else bassNotes
+            cmds.add(AddNotesBatchCommand(pid, "bass", adaptedBass, replaceExisting = true))
+            summaries.add("${adaptedBass.size} notes de basse ajoutées")
         }
         return ParsedAiProposal(
             resume = label,

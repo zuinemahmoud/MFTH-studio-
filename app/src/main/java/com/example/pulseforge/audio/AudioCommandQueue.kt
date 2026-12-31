@@ -90,5 +90,6 @@ class AudioCommandQueue(
         const val CMD_SET_TEST_TONE = 10
         const val CMD_RESET_UNDERRUNS = 11
         const val CMD_SET_BUFFER_MODE = 12
+        const val CMD_TRIGGER_NOTE = 13
     }
 }

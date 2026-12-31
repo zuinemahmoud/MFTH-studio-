@@ -30,7 +30,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -54,19 +53,8 @@ import com.example.pulseforge.mastering.MasteringQuickAction
 import com.example.pulseforge.mastering.MasteringQuickActionKind
 import com.example.pulseforge.mastering.MasteringQuickActionsCatalog
 import com.example.pulseforge.mastering.MixReturnSuggestion
-import com.example.ui.theme.ConsoleSlate
-import com.example.ui.theme.CyberAmber
-import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.NeonCoral
-import com.example.ui.theme.NeonMint
-import com.example.ui.theme.RackBorder
-import com.example.ui.theme.RackBorderSubtle
-import com.example.ui.theme.RackSurface
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VoidBlack
+import com.example.ui.theme.LocalStudioPalette
 import java.util.Locale
 
 @Composable
@@ -89,6 +77,7 @@ fun MasteringAiTab(
     onOpenTags: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalStudioPalette.current
     var inputText by remember { mutableStateOf("") }
     var showMixReturns by remember { mutableStateOf(false) }
 
@@ -96,13 +85,12 @@ fun MasteringAiTab(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Quick Actions Strip (all 20 real implemented M4 actions)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .background(ConsoleSlate)
-                .border(1.dp, RackBorder, RoundedCornerShape(10.dp))
+                .background(palette.console)
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -112,12 +100,12 @@ fun MasteringAiTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(15.dp))
-                    Text("Actions rapides Mastering", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                    Text("Actions rapides Mastering", color = palette.primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
                 Text(
                     text = if (enabledProvidersCount > 0) "$enabledProvidersCount fournisseur(s) IA + local" else "Mode hors ligne (règles locales)",
-                    color = if (enabledProvidersCount > 0) NeonMint else CyberAmber,
+                    color = if (enabledProvidersCount > 0) palette.positive else palette.secondary,
                     fontSize = 9.sp,
                     fontFamily = JetBrainsMonoFontFamily
                 )
@@ -141,27 +129,25 @@ fun MasteringAiTab(
             }
         }
 
-        // Live Guardrails Banner
         if (guardrails.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(9.dp))
-                    .background(NeonCoral.copy(alpha = 0.14f))
-                    .border(1.dp, NeonCoral.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                    .background(palette.danger.copy(alpha = 0.14f))
+                    .border(1.dp, palette.danger.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 guardrails.forEach { alert ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.Warning, contentDescription = alert.title, tint = if (alert.isCritical) NeonCoral else CyberAmber, modifier = Modifier.size(15.dp))
-                        Text("${alert.title} : ${alert.message}", color = if (alert.isCritical) NeonCoral else CyberAmber, fontSize = 10.sp)
+                        Icon(Icons.Filled.Warning, contentDescription = alert.title, tint = if (alert.isCritical) palette.danger else palette.secondary, modifier = Modifier.size(15.dp))
+                        Text("${alert.title} : ${alert.message}", color = if (alert.isCritical) palette.danger else palette.secondary, fontSize = 10.sp)
                     }
                 }
             }
         }
 
-        // Pending Proposal Review Card (Apply / Reject)
         pendingProposal?.let { prop ->
             PendingProposalCard(
                 proposal = prop,
@@ -170,7 +156,6 @@ fun MasteringAiTab(
             )
         }
 
-        // Prompt Input Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -186,7 +171,7 @@ fun MasteringAiTab(
             if (isBusy) {
                 Button(
                     onClick = onCancel,
-                    colors = ButtonDefaults.buttonColors(containerColor = NeonCoral, contentColor = VoidBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.danger, contentColor = palette.background),
                     modifier = Modifier.height(52.dp).testTag("mastering_ai_cancel")
                 ) {
                     Icon(Icons.Filled.Cancel, contentDescription = "Annuler", modifier = Modifier.size(16.dp))
@@ -202,7 +187,7 @@ fun MasteringAiTab(
                             inputText = ""
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = VoidBlack),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.primary, contentColor = palette.background),
                     modifier = Modifier.height(52.dp).testTag("mastering_ai_send")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Envoyer", modifier = Modifier.size(16.dp))
@@ -214,51 +199,50 @@ fun MasteringAiTab(
 
         if (isBusy) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(progressText.ifBlank { "Calcul et boucle d'itération locale…" }, color = ElectricCyan, fontSize = 10.sp)
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ElectricCyan, trackColor = VoidBlack)
+                Text(progressText.ifBlank { "Calcul et boucle d'itération locale…" }, color = palette.primary, fontSize = 10.sp)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = palette.primary, trackColor = palette.background)
             }
         }
 
-        // Mix-return suggestions ("Retour au mix")
         if (mixReturns.isNotEmpty() || showMixReturns) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(ConsoleSlate)
-                    .border(1.dp, CyberAmber.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                    .background(palette.console)
+                    .border(1.dp, palette.secondary.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.Tune, contentDescription = null, tint = CyberAmber, modifier = Modifier.size(16.dp))
-                        Text("Retour au mix (${mixReturns.size})", color = CyberAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Icon(Icons.Filled.Tune, contentDescription = null, tint = palette.secondary, modifier = Modifier.size(16.dp))
+                        Text("Retour au mix (${mixReturns.size})", color = palette.secondary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                     OutlinedButton(onClick = onOpenMixer, modifier = Modifier.height(48.dp)) {
                         Text("Ouvrir Mixeur", fontSize = 10.sp)
                     }
                 }
                 if (mixReturns.isEmpty()) {
-                    Text("Aucun défaut majeur d'origine mixage détecté sur la source actuelle.", color = NeonMint, fontSize = 10.sp)
+                    Text("Aucun défaut majeur d'origine mixage détecté sur la source actuelle.", color = palette.positive, fontSize = 10.sp)
                 } else {
                     mixReturns.forEach { mr ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(RackSurface)
+                                .background(palette.surface)
                                 .padding(8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(mr.issueTitle, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                Text(mr.reasonWithNumbers, color = TextSecondary, fontSize = 10.sp)
+                                Text(mr.issueTitle, color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                Text(mr.reasonWithNumbers, color = palette.textSecondary, fontSize = 10.sp)
                             }
                             Button(
                                 onClick = { onApplyMixReturn(mr) },
-                                colors = ButtonDefaults.buttonColors(containerColor = CyberAmber, contentColor = VoidBlack),
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.secondary, contentColor = palette.background),
                                 modifier = Modifier.height(48.dp).testTag("mix_return_apply_${mr.id}")
                             ) {
                                 Text("Corriger piste", fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -269,34 +253,33 @@ fun MasteringAiTab(
             }
         }
 
-        // Conversation History
         if (messages.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(ConsoleSlate)
-                    .border(1.dp, RackBorderSubtle, RoundedCornerShape(10.dp))
+                    .background(palette.console)
+                    .border(1.dp, palette.borderSubtle, RoundedCornerShape(10.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Historique assistant", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Historique assistant", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 messages.takeLast(8).forEach { m ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(7.dp))
-                            .background(if (m.fromUser) ElectricCyan.copy(alpha = 0.12f) else RackSurface)
+                            .background(if (m.fromUser) palette.primary.copy(alpha = 0.12f) else palette.surface)
                             .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (m.fromUser) "Vous" else "Assistant Mastering", color = if (m.fromUser) ElectricCyan else CyberAmber, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(if (m.fromUser) "Vous" else "Assistant Mastering", color = if (m.fromUser) palette.primary else palette.secondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             if (m.sourceBadge.isNotBlank()) {
-                                Text(m.sourceBadge, color = TextMuted, fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily)
+                                Text(m.sourceBadge, color = palette.textMuted, fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily)
                             }
                         }
-                        Text(m.text, color = TextPrimary, fontSize = 11.sp)
+                        Text(m.text, color = palette.textPrimary, fontSize = 11.sp)
                     }
                 }
             }
@@ -306,11 +289,12 @@ fun MasteringAiTab(
 
 @Composable
 private fun QuickActionChip(qa: MasteringQuickAction, onClick: () -> Unit) {
+    val palette = LocalStudioPalette.current
     val accent = when (qa.accentKey) {
-        "mint" -> NeonMint
-        "amber" -> CyberAmber
-        "coral" -> NeonCoral
-        else -> ElectricCyan
+        "mint" -> palette.positive
+        "amber" -> palette.secondary
+        "coral" -> palette.danger
+        else -> palette.primary
     }
     Box(
         modifier = Modifier
@@ -335,40 +319,41 @@ private fun PendingProposalCard(
     onApply: () -> Unit,
     onReject: () -> Unit
 ) {
+    val palette = LocalStudioPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(ConsoleSlate)
-            .border(1.5.dp, ElectricCyan, RoundedCornerShape(10.dp))
+            .background(palette.console)
+            .border(1.5.dp, palette.primary, RoundedCornerShape(10.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Aperçu proposition IA", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Text(proposal.sourceLabel, color = CyberAmber, fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily)
+            Text("Aperçu proposition IA", color = palette.primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(proposal.sourceLabel, color = palette.secondary, fontSize = 9.sp, fontFamily = JetBrainsMonoFontFamily)
         }
-        Text(proposal.summary, color = TextPrimary, fontSize = 11.sp)
+        Text(proposal.summary, color = palette.textPrimary, fontSize = 11.sp)
         Text(
             "Avant ${fmt1(proposal.beforeLufs)} LUFS (${fmt2(proposal.beforeTruePeakDbTp)} dBTP) → Après ${fmt1(proposal.afterLufs)} LUFS (${fmt2(proposal.afterTruePeakDbTp)} dBTP) · PLR ${fmt1(proposal.afterPlrDb)} dB · GR max ${fmt1(proposal.afterMaxGrDb)} dB · Gain calculé ${sign1(proposal.computedExactGainDb)} dB",
-            color = NeonMint,
+            color = palette.positive,
             fontSize = 10.sp,
             fontFamily = JetBrainsMonoFontFamily
         )
         proposal.explanations.take(5).forEach { exp ->
-            Text("• $exp", color = TextSecondary, fontSize = 10.sp)
+            Text("• $exp", color = palette.textSecondary, fontSize = 10.sp)
         }
         if (proposal.iterations.isNotEmpty()) {
             Text(
                 "Boucle (${proposal.iterations.size}/5 itér.) : ${proposal.iterations.last().note}",
-                color = TextMuted,
+                color = palette.textMuted,
                 fontSize = 9.sp,
                 fontFamily = JetBrainsMonoFontFamily
             )
         }
         if (proposal.guardrails.isNotEmpty()) {
             proposal.guardrails.forEach { g ->
-                Text("⚠ ${g.title} : ${g.message}", color = if (g.isCritical) NeonCoral else CyberAmber, fontSize = 10.sp)
+                Text("⚠ ${g.title} : ${g.message}", color = if (g.isCritical) palette.danger else palette.secondary, fontSize = 10.sp)
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -376,13 +361,13 @@ private fun PendingProposalCard(
                 onClick = onReject,
                 modifier = Modifier.weight(1f).height(48.dp).testTag("mastering_ai_reject")
             ) {
-                Icon(Icons.Filled.Close, contentDescription = "Rejeter", tint = NeonCoral, modifier = Modifier.size(15.dp))
+                Icon(Icons.Filled.Close, contentDescription = "Rejeter", tint = palette.danger, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Rejeter", color = NeonCoral)
+                Text("Rejeter", color = palette.danger)
             }
             Button(
                 onClick = onApply,
-                colors = ButtonDefaults.buttonColors(containerColor = NeonMint, contentColor = VoidBlack),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.positive, contentColor = palette.background),
                 modifier = Modifier.weight(1f).height(48.dp).testTag("mastering_ai_apply")
             ) {
                 Icon(Icons.Filled.Check, contentDescription = "Appliquer", modifier = Modifier.size(15.dp))

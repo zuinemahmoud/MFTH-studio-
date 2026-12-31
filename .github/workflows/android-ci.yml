@@ -206,8 +206,14 @@ jobs:
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
-          test -f "$APK_PATH"
-          test -f "$AAB_PATH"
+          test -s "$APK_PATH"
+          test -s "$AAB_PATH"
+          unzip -tq "$APK_PATH" >/dev/null
+          unzip -tq "$AAB_PATH" >/dev/null
+          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_PATH"
+          fi
 
           APK_SIZE="$(du -h "$APK_PATH" | cut -f1)"
           AAB_SIZE="$(du -h "$AAB_PATH" | cut -f1)"

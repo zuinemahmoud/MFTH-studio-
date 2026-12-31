@@ -100,6 +100,42 @@ object OpenSampleCatalog {
             categories = listOf("Drums", "House", "Bass", "Multis"),
             sizeTip = "Kits WAV classés par genre",
             description = "Immense archive éditoriale classée par style (House, Trap, Dub, Jungle, Funk) en téléchargement direct."
+        ),
+        OpenSampleLibrary(
+            id = "lib_versilian",
+            name = "Versilian Studio Chamber Orchestra CE",
+            url = "https://vis.versilstudios.com/vsco-community.html",
+            licenseBadge = "CC0",
+            categories = listOf("Orchestre", "Cordes", "Vents", "One-shots"),
+            sizeTip = "Notes isolées CC0 légères",
+            description = "Banque orchestrale communautaire domaine public : violons, cuivres, marimbas et percussions symphoniques."
+        ),
+        OpenSampleLibrary(
+            id = "lib_sonniss",
+            name = "Sonniss GDC Free Audio",
+            url = "https://sonniss.com/gameaudiogdc",
+            licenseBadge = "Royalty-Free",
+            categories = listOf("FX", "Textures", "Impacts", "Foley"),
+            sizeTip = "One-shots 24-bit par sous-packs",
+            description = "Sélection annuelle de bruitages studio professionnels libres de droits, idéale pour transitions et FX."
+        ),
+        OpenSampleLibrary(
+            id = "lib_archive_cc0",
+            name = "Internet Archive — CC0 Audio Samples",
+            url = "https://archive.org/details/audio?tab=collection&and%5B%5D=licenseurl%3A%22*publicdomain%2Fzero*%22",
+            licenseBadge = "CC0",
+            categories = listOf("One-shots", "Vintage", "Lo-Fi", "Synth"),
+            sizeTip = "Petits WAV/OGG domaine public",
+            description = "Enregistrements domaine public : boîtes à rythmes vintage, vinyles craquants et synthés modulaires."
+        ),
+        OpenSampleLibrary(
+            id = "lib_wavealchemy",
+            name = "Wave Alchemy Free Packs",
+            url = "https://www.wavealchemy.co.uk/free-samples/",
+            licenseBadge = "Gratuit",
+            categories = listOf("Drums", "Lo-Fi", "Bass", "Synth"),
+            sizeTip = "Kits compacts prêts à l'emploi",
+            description = "Batteries analogiques traitées sur bande et basses hardware compressées pour house, techno et boom bap."
         )
     )
 }

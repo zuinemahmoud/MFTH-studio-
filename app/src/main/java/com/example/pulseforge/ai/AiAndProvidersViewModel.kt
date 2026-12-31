@@ -1,7 +1,6 @@
 package com.example.pulseforge.ai
 
 import android.app.Application
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pulseforge.audio.AiChainPreset
@@ -9,7 +8,6 @@ import com.example.pulseforge.audio.AudioTelemetrySnapshot
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.providers.AiRoutingMode
 import com.example.pulseforge.providers.AiSystemPromptPreset
-import com.example.pulseforge.providers.AiSystemPromptPresets
 import com.example.pulseforge.providers.CatalogProviderEntry
 import com.example.pulseforge.providers.FreeQuotaCatalog
 import com.example.pulseforge.providers.LocalLlmDetector
@@ -38,8 +36,7 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         transport = OkHttpAiTransportAdapter(httpClient),
         parser = parser
     )
-    private val uiPrefs = application.getSharedPreferences("pulseforge_quick_actions", Context.MODE_PRIVATE)
-    private val aiPrefs = application.getSharedPreferences("pulseforge_ai_settings", Context.MODE_PRIVATE)
+    private val prefsStore = AiPreferencesStore(application)
 
     private val _catalog = MutableStateFlow(catalogStore.load())
     val catalog: StateFlow<ProvidersCatalog> = _catalog.asStateFlow()
@@ -47,33 +44,33 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     private val _providers = MutableStateFlow(providerRepo.loadProviders())
     val providers: StateFlow<List<ProviderConfig>> = _providers.asStateFlow()
 
-    private val _routingMode = MutableStateFlow(
-        AiRoutingMode.fromId(aiPrefs.getString("routing_mode", null))
-    )
+    private val _routingMode = MutableStateFlow(prefsStore.loadRoutingMode())
     val routingMode: StateFlow<AiRoutingMode> = _routingMode.asStateFlow()
 
-    private val _autoSwitchMode = MutableStateFlow(aiPrefs.getBoolean("auto_switch", true))
+    private val _autoSwitchMode = MutableStateFlow(prefsStore.loadAutoSwitch())
     val autoSwitchMode: StateFlow<Boolean> = _autoSwitchMode.asStateFlow()
 
-    private val _customSystemGuidance = MutableStateFlow(
-        aiPrefs.getString("custom_system_guidance", AiSystemPromptPresets.builtIn.first().extraGuidance).orEmpty()
-    )
+    private val _customSystemGuidance = MutableStateFlow(prefsStore.loadCustomGuidance())
     val customSystemGuidance: StateFlow<String> = _customSystemGuidance.asStateFlow()
 
-    private val _localHostInput = MutableStateFlow(aiPrefs.getString("local_host", "127.0.0.1") ?: "127.0.0.1")
+    private val _localHostInput = MutableStateFlow(prefsStore.loadLocalHost())
     val localHostInput: StateFlow<String> = _localHostInput.asStateFlow()
 
-    private val _localPortInput = MutableStateFlow(aiPrefs.getString("local_port", "11434") ?: "11434")
+    private val _localPortInput = MutableStateFlow(prefsStore.loadLocalPort())
     val localPortInput: StateFlow<String> = _localPortInput.asStateFlow()
 
-    private val _localProbes = MutableStateFlow<List<LocalServerProbeResult>>(emptyList())
-    val localProbes: StateFlow<List<LocalServerProbeResult>> = _localProbes.asStateFlow()
-
-    private val _localScanBusy = MutableStateFlow(false)
-    val localScanBusy: StateFlow<Boolean> = _localScanBusy.asStateFlow()
-
-    private val _healthCheckingId = MutableStateFlow<String?>(null)
-    val healthCheckingId: StateFlow<String?> = _healthCheckingId.asStateFlow()
+    private val diagnostics = ProviderDiagnosticsCoordinator(
+        scope = viewModelScope,
+        localDetector = localDetector,
+        httpClient = httpClient,
+        providerRepo = providerRepo,
+        providersProvider = { _providers.value },
+        onProvidersUpdated = { _providers.value = it },
+        onStatus = { _statusBanner.value = it }
+    )
+    val localProbes: StateFlow<List<LocalServerProbeResult>> get() = diagnostics.localProbes
+    val localScanBusy: StateFlow<Boolean> get() = diagnostics.localScanBusy
+    val healthCheckingId: StateFlow<String?> get() = diagnostics.healthCheckingId
 
     private val _streamingPreviewText = MutableStateFlow("")
     val streamingPreviewText: StateFlow<String> = _streamingPreviewText.asStateFlow()
@@ -105,7 +102,7 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     private val _includeMeters = MutableStateFlow(true)
     val includeMeters: StateFlow<Boolean> = _includeMeters.asStateFlow()
 
-    private val _pinnedQuickActionOrder = MutableStateFlow(loadPinnedOrder())
+    private val _pinnedQuickActionOrder = MutableStateFlow(prefsStore.loadPinnedOrder())
     val pinnedQuickActionOrder: StateFlow<List<String>> = _pinnedQuickActionOrder.asStateFlow()
 
     private val _pinnedQuickActionIds = MutableStateFlow(_pinnedQuickActionOrder.value.toSet())
@@ -133,17 +130,17 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
 
     fun setRoutingMode(mode: AiRoutingMode) {
         _routingMode.value = mode
-        aiPrefs.edit().putString("routing_mode", mode.id).apply()
+        prefsStore.saveRoutingMode(mode)
     }
 
     fun setAutoSwitchMode(enabled: Boolean) {
         _autoSwitchMode.value = enabled
-        aiPrefs.edit().putBoolean("auto_switch", enabled).apply()
+        prefsStore.saveAutoSwitch(enabled)
     }
 
     fun setCustomSystemGuidance(guidance: String) {
         _customSystemGuidance.value = guidance
-        aiPrefs.edit().putString("custom_system_guidance", guidance).apply()
+        prefsStore.saveCustomGuidance(guidance)
     }
 
     fun applySystemPromptPreset(preset: AiSystemPromptPreset) {
@@ -153,67 +150,18 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     fun updateLocalHostInput(hostText: String) {
         val cleaned = hostText.trim().take(64)
         _localHostInput.value = cleaned
-        aiPrefs.edit().putString("local_host", cleaned.ifEmpty { "127.0.0.1" }).apply()
+        prefsStore.saveLocalHost(cleaned)
     }
 
     fun updateLocalPortInput(portText: String) {
         val digitsOnly = portText.filter { it.isDigit() }.take(5)
         _localPortInput.value = digitsOnly
-        aiPrefs.edit().putString("local_port", digitsOnly).apply()
+        prefsStore.saveLocalPort(digitsOnly)
     }
 
-    fun scanLocalServers() {
-        if (_localScanBusy.value) return
-        _localScanBusy.value = true
-        val customHost = LocalLlmDetector.normalizeLocalHost(_localHostInput.value)
-        val customPort = _localPortInput.value.toIntOrNull()
-        viewModelScope.launch {
-            try {
-                val results = localDetector.scanCommonPorts(extraPort = customPort, host = customHost)
-                _localProbes.value = results
-                val runningCount = results.count { it.status.name == "RUNNING" }
-                val refusedMsg = results.firstOrNull()?.takeIf {
-                    results.size == 1 && it.errorMessage?.startsWith("Hôte refusé") == true
-                }?.errorMessage
-                _statusBanner.value = when {
-                    refusedMsg != null -> refusedMsg
-                    runningCount > 0 -> "$runningCount serveur(s) détecté(s) sur $customHost."
-                    else -> "Aucun serveur détecté sur $customHost (ports : ${results.joinToString { it.port.toString() }})."
-                }
-            } finally {
-                _localScanBusy.value = false
-            }
-        }
-    }
+    fun scanLocalServers() = diagnostics.scanLocalServers(_localHostInput.value, _localPortInput.value)
 
-    fun checkProviderHealth(providerId: String) {
-        val target = _providers.value.firstOrNull { it.id == providerId } ?: return
-        if (_healthCheckingId.value != null) return
-        _healthCheckingId.value = providerId
-        viewModelScope.launch {
-            try {
-                val key = providerRepo.vault.getApiKey(providerId)
-                val probe = localDetector.checkProviderHealth(target, key)
-                val isUp = probe.status.name == "RUNNING"
-                val mergedModels = if (probe.models.isNotEmpty()) probe.models else target.cachedModels
-                val updated = target.copy(
-                    lastLatencyMs = probe.latencyMs,
-                    lastError = if (isUp) null else (probe.errorMessage ?: "Injoignable"),
-                    cooldownUntilMs = if (isUp) 0L else target.cooldownUntilMs,
-                    cachedModels = mergedModels,
-                    modelsCachedAtMs = if (probe.models.isNotEmpty()) System.currentTimeMillis() else target.modelsCachedAtMs
-                )
-                _providers.value = providerRepo.upsertProvider(_providers.value, updated, null)
-                _statusBanner.value = if (isUp) {
-                    "Santé OK : ${target.name} (${probe.latencyMs} ms · ${mergedModels.size} modèle(s))"
-                } else {
-                    "Santé KO : ${target.name} (${probe.errorMessage ?: "injoignable"})"
-                }
-            } finally {
-                _healthCheckingId.value = null
-            }
-        }
-    }
+    fun checkProviderHealth(providerId: String) = diagnostics.checkProviderHealth(providerId)
 
     fun quickSelectModel(providerId: String, modelId: String) {
         val target = _providers.value.firstOrNull { it.id == providerId } ?: return
@@ -290,14 +238,9 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
     }
 
     private fun persistPinnedOrder(order: List<String>) {
-        val validIds = QuickActionsRegistry.allActions.map { it.id }.toSet()
-        val cleaned = order.filter { it in validIds }.distinct()
+        val cleaned = prefsStore.savePinnedOrder(order)
         _pinnedQuickActionOrder.value = cleaned
         _pinnedQuickActionIds.value = cleaned.toSet()
-        uiPrefs.edit()
-            .putString("pinned_order_csv", cleaned.joinToString(","))
-            .putStringSet("pinned_ids", cleaned.toSet())
-            .apply()
     }
 
     fun importNonSecretProviders(imported: List<ProviderConfig>) {
@@ -309,20 +252,6 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
             list = providerRepo.upsertProvider(list, merged, null)
         }
         _providers.value = list
-    }
-
-    private fun loadPinnedOrder(): List<String> {
-        val csv = uiPrefs.getString("pinned_order_csv", null)
-        if (!csv.isNullOrBlank()) {
-            val validIds = QuickActionsRegistry.allActions.map { it.id }.toSet()
-            val parsed = csv.split(",").map { it.trim() }.filter { it in validIds }.distinct()
-            if (parsed.isNotEmpty()) return parsed
-        }
-        val legacySet = uiPrefs.getStringSet("pinned_ids", null)
-        if (!legacySet.isNullOrEmpty()) {
-            return QuickActionsRegistry.allActions.map { it.id }.filter { it in legacySet }
-        }
-        return QuickActionsRegistry.defaultPinnedOrder
     }
 
     // ---- Catalog Management ----
@@ -403,88 +332,9 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun discoverModels(providerId: String) {
-        val target = _providers.value.firstOrNull { it.id == providerId } ?: return
-        viewModelScope.launch {
-            _statusBanner.value = "Découverte des modèles pour ${target.name}…"
-            val key = providerRepo.vault.getApiKey(providerId)
-            val result = httpClient.discoverModels(target, key)
-            result.onSuccess { models ->
-                val chosen = if (target.modelId.isNotBlank() && target.modelId in models) {
-                    target.modelId
-                } else {
-                    models.first()
-                }
-                val updated = target.copy(
-                    cachedModels = models,
-                    modelsCachedAtMs = System.currentTimeMillis(),
-                    modelId = if (target.modelMode == ModelSelectionMode.AUTO) chosen else target.modelId,
-                    lastError = null
-                )
-                _providers.value = providerRepo.upsertProvider(_providers.value, updated, null)
-                _statusBanner.value = "${target.name} : ${models.size} modèle(s) texte détecté(s)."
-            }.onFailure { err ->
-                val updated = target.copy(lastError = err.message)
-                _providers.value = providerRepo.upsertProvider(_providers.value, updated, null)
-                _statusBanner.value = "${target.name} : ${err.message}"
-            }
-        }
-    }
+    fun discoverModels(providerId: String) = diagnostics.discoverModels(providerId)
 
-    fun testProvider(providerId: String) {
-        val target = _providers.value.firstOrNull { it.id == providerId } ?: return
-        viewModelScope.launch {
-            _statusBanner.value = "Test JSON de ${target.name}…"
-            val key = providerRepo.vault.getApiKey(providerId)
-            var current = target
-            if (current.modelId.isBlank()) {
-                val disc = httpClient.discoverModels(current, key)
-                if (disc.isSuccess) {
-                    val models = disc.getOrThrow()
-                    current = current.copy(
-                        cachedModels = models,
-                        modelsCachedAtMs = System.currentTimeMillis(),
-                        modelId = models.first()
-                    )
-                    _providers.value = providerRepo.upsertProvider(_providers.value, current, null)
-                } else {
-                    val errMsg = disc.exceptionOrNull()?.message ?: "Découverte échouée"
-                    _providers.value = providerRepo.upsertProvider(_providers.value, current.copy(lastError = errMsg), null)
-                    _statusBanner.value = "${current.name} : $errMsg"
-                    return@launch
-                }
-            }
-
-            val testResp = httpClient.sendChatCompletion(
-                provider = current,
-                apiKey = key,
-                modelId = current.modelId,
-                systemPrompt = "Réponds uniquement par {\"ok\":true}",
-                userPrompt = "test",
-                temperature = 0.0,
-                maxTokens = 64
-            )
-            if (testResp.statusCode in 200..299) {
-                val updated = current.copy(
-                    lastLatencyMs = testResp.latencyMs,
-                    lastError = null,
-                    cooldownUntilMs = 0L
-                )
-                _providers.value = providerRepo.upsertProvider(_providers.value, updated, null)
-                _statusBanner.value = "✓ ${current.name} OK (${testResp.latencyMs} ms · ${current.modelId})"
-            } else {
-                val errMsg = testResp.errorMessage ?: "HTTP ${testResp.statusCode}"
-                val autoDisable = testResp.statusCode == 401 || testResp.statusCode == 403
-                val updated = current.copy(
-                    enabled = if (autoDisable) false else current.enabled,
-                    lastLatencyMs = testResp.latencyMs,
-                    lastError = errMsg
-                )
-                _providers.value = providerRepo.upsertProvider(_providers.value, updated, null)
-                _statusBanner.value = "✗ ${current.name} : $errMsg${if (autoDisable) " (désactivé)" else ""}"
-            }
-        }
-    }
+    fun testProvider(providerId: String) = diagnostics.testProvider(providerId)
 
     // ---- AI Prompt Execution (Single Unified Gateway) ----
 

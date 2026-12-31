@@ -258,6 +258,127 @@ object ScoreTemplateLibrary {
                 ScoreNoteSpec(67, 11, 4, 66),
                 ScoreNoteSpec(64, 13, 3, 70)
             )
+        ),
+        ScoreTemplate(
+            id = "score_uk_garage_chords",
+            title = "UK Garage 2-Step Chords",
+            genre = "UK Garage",
+            scaleLabel = "C Mineure 9",
+            recommendedBpm = 132,
+            category = ScoreTemplateCategory.CHORDS,
+            description = "Stabs orgue m9 sautillants typiques du 2-step londonien.",
+            notes = listOf(
+                ScoreNoteSpec(48, 0, 2, 108), ScoreNoteSpec(51, 0, 2, 102), ScoreNoteSpec(55, 0, 2, 98), ScoreNoteSpec(62, 0, 2, 94),
+                ScoreNoteSpec(48, 3, 1, 92), ScoreNoteSpec(51, 3, 1, 88), ScoreNoteSpec(55, 3, 1, 86),
+                ScoreNoteSpec(53, 6, 2, 104), ScoreNoteSpec(56, 6, 2, 98), ScoreNoteSpec(60, 6, 2, 94), ScoreNoteSpec(67, 6, 2, 90),
+                ScoreNoteSpec(51, 11, 2, 100), ScoreNoteSpec(55, 11, 2, 94), ScoreNoteSpec(58, 11, 2, 92),
+                ScoreNoteSpec(50, 14, 2, 96), ScoreNoteSpec(53, 14, 2, 92), ScoreNoteSpec(58, 14, 2, 88)
+            )
+        ),
+        ScoreTemplate(
+            id = "score_dnb_liquid_sub",
+            title = "DnB Liquid Sub",
+            genre = "DnB",
+            scaleLabel = "F Mineure",
+            recommendedBpm = 174,
+            category = ScoreTemplateCategory.BASS,
+            description = "Sub bass roulante ultra-fluide avec glissement sur la quinte.",
+            notes = listOf(
+                ScoreNoteSpec(41, 0, 5, 118),
+                ScoreNoteSpec(43, 6, 2, 104),
+                ScoreNoteSpec(44, 8, 4, 114),
+                ScoreNoteSpec(48, 12, 2, 110),
+                ScoreNoteSpec(46, 14, 2, 102)
+            )
+        ),
+        ScoreTemplate(
+            id = "score_french_house_bass",
+            title = "French House Octave Bass",
+            genre = "French House",
+            scaleLabel = "A Mineure",
+            recommendedBpm = 124,
+            category = ScoreTemplateCategory.BASS,
+            description = "Ligne de basse disco-house à l'octave en contretemps pompeux.",
+            notes = listOf(
+                ScoreNoteSpec(33, 0, 2, 114), ScoreNoteSpec(45, 2, 2, 108),
+                ScoreNoteSpec(33, 4, 2, 112), ScoreNoteSpec(45, 6, 2, 106),
+                ScoreNoteSpec(36, 8, 2, 114), ScoreNoteSpec(48, 10, 2, 108),
+                ScoreNoteSpec(38, 12, 2, 112), ScoreNoteSpec(50, 14, 2, 104)
+            )
+        ),
+        ScoreTemplate(
+            id = "score_maqam_oud",
+            title = "Oriental Maqam Bayati",
+            genre = "Orient / Fusion",
+            scaleLabel = "D Maqam",
+            recommendedBpm = 104,
+            category = ScoreTemplateCategory.MELODY,
+            description = "Phrase ornementale façon oud/qanun avec demi-ton caractéristique.",
+            notes = listOf(
+                ScoreNoteSpec(62, 0, 2, 110), ScoreNoteSpec(63, 2, 1, 96), ScoreNoteSpec(65, 3, 2, 108),
+                ScoreNoteSpec(67, 5, 2, 116), ScoreNoteSpec(69, 7, 1, 102), ScoreNoteSpec(67, 8, 2, 110),
+                ScoreNoteSpec(65, 10, 2, 104), ScoreNoteSpec(63, 12, 2, 98), ScoreNoteSpec(62, 14, 2, 114)
+            )
+        ),
+        ScoreTemplate(
+            id = "score_bach_arp_cm",
+            title = "Bach Arpège Do Mineur",
+            genre = "Classique / Electro",
+            scaleLabel = "C Mineure Harm.",
+            recommendedBpm = 120,
+            category = ScoreTemplateCategory.ARP,
+            description = "Arpège baroque rapide en doubles croches avec sensible Si bécarre.",
+            notes = listOf(
+                ScoreNoteSpec(48, 0, 1, 104), ScoreNoteSpec(51, 1, 1, 92), ScoreNoteSpec(55, 2, 1, 98), ScoreNoteSpec(60, 3, 1, 108),
+                ScoreNoteSpec(55, 4, 1, 94), ScoreNoteSpec(51, 5, 1, 90), ScoreNoteSpec(48, 6, 1, 102), ScoreNoteSpec(55, 7, 1, 96),
+                ScoreNoteSpec(47, 8, 1, 106), ScoreNoteSpec(50, 9, 1, 92), ScoreNoteSpec(55, 10, 1, 98), ScoreNoteSpec(59, 11, 1, 110),
+                ScoreNoteSpec(55, 12, 1, 94), ScoreNoteSpec(50, 13, 1, 90), ScoreNoteSpec(59, 14, 1, 102), ScoreNoteSpec(60, 15, 1, 112)
+            )
+        ),
+        ScoreTemplate(
+            id = "score_neosoul_maj9",
+            title = "Neo-Soul Rhodes Maj9",
+            genre = "Neo-Soul",
+            scaleLabel = "F Majeure 9",
+            recommendedBpm = 88,
+            category = ScoreTemplateCategory.CHORDS,
+            description = "Accords riches Maj9 → m11 glissés pour nappes chaudes et Rhodes.",
+            notes = listOf(
+                ScoreNoteSpec(53, 0, 6, 92), ScoreNoteSpec(57, 0, 6, 86), ScoreNoteSpec(60, 0, 6, 84), ScoreNoteSpec(64, 0, 6, 82), ScoreNoteSpec(67, 0, 6, 78),
+                ScoreNoteSpec(55, 7, 4, 94), ScoreNoteSpec(58, 7, 4, 88), ScoreNoteSpec(62, 7, 4, 86), ScoreNoteSpec(65, 7, 4, 82),
+                ScoreNoteSpec(52, 12, 4, 90), ScoreNoteSpec(55, 12, 4, 84), ScoreNoteSpec(59, 12, 4, 82), ScoreNoteSpec(62, 12, 4, 78)
+            )
+        ),
+        ScoreTemplate(
+            id = "score_funk_clavinet",
+            title = "Riff Funk Clavinet",
+            genre = "Funk",
+            scaleLabel = "E Dorien",
+            recommendedBpm = 110,
+            category = ScoreTemplateCategory.MELODY,
+            description = "Motif staccato ultra-groovant en doubles croches avec accents funky.",
+            notes = listOf(
+                ScoreNoteSpec(52, 0, 1, 116), ScoreNoteSpec(55, 2, 1, 98), ScoreNoteSpec(57, 3, 1, 112),
+                ScoreNoteSpec(59, 5, 1, 108), ScoreNoteSpec(57, 7, 1, 96), ScoreNoteSpec(55, 8, 2, 114),
+                ScoreNoteSpec(52, 11, 1, 102), ScoreNoteSpec(59, 12, 1, 116), ScoreNoteSpec(62, 14, 1, 108), ScoreNoteSpec(59, 15, 1, 94)
+            )
+        ),
+        ScoreTemplate(
+            id = "score_dub_onedrop_bass",
+            title = "Basse Dub One-Drop",
+            genre = "Dub",
+            scaleLabel = "C Mineure",
+            recommendedBpm = 78,
+            category = ScoreTemplateCategory.BASS,
+            description = "Sous-basse profonde et rebondissante laissant de l'air aux échos.",
+            notes = listOf(
+                ScoreNoteSpec(36, 0, 3, 122),
+                ScoreNoteSpec(36, 4, 2, 104),
+                ScoreNoteSpec(39, 7, 1, 96),
+                ScoreNoteSpec(43, 8, 3, 118),
+                ScoreNoteSpec(41, 12, 2, 112),
+                ScoreNoteSpec(39, 14, 2, 106)
+            )
         )
     )
 }

@@ -77,6 +77,33 @@ class PolySynthVoicePool(
         }
     }
 
+    fun allNotesOff() {
+        for (i in 0 until maxVoices) {
+            if (active[i] && envState[i] < 4) {
+                envState[i] = 4
+            }
+        }
+    }
+
+    fun resetAll() {
+        for (i in 0 until maxVoices) {
+            active[i] = false
+            envState[i] = 0
+            envLevel[i] = 0f
+            svfLow[i] = 0f
+            svfBand[i] = 0f
+            ageSamples[i] = 0
+        }
+    }
+
+    fun activeVoiceCount(): Int {
+        var count = 0
+        for (i in 0 until maxVoices) {
+            if (active[i]) count++
+        }
+        return count
+    }
+
     private fun allocateSlot(): Int {
         var oldest = 0
         var maxAge = -1
@@ -170,7 +197,7 @@ class PolySynthVoicePool(
                 if (p2 >= 1f) p2 -= 1f
                 val osc2 = when (params.osc2Wave.lowercase()) {
                     "sine" -> sin(twoPi * p2)
-                    "triangle" -> if (p2 < 0.5f) -1f + 4f * p2 else 3f - 4f * p1
+                    "triangle" -> if (p2 < 0.5f) -1f + 4f * p2 else 3f - 4f * p2
                     "saw" -> 2f * p2 - 1f - PolyBlep.polyBlep(p2, dt)
                     else -> (if (p2 < 0.5f) 1f else -1f) + PolyBlep.polyBlep(p2, dt) - PolyBlep.polyBlep((p2 + 0.5f) % 1f, dt)
                 }

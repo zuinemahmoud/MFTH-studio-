@@ -134,7 +134,7 @@ fun ScoreTemplatesDialog(
                         }
                         IconButton(
                             onClick = onDismiss,
-                            modifier = Modifier.testTag("score_templates_close_button")
+                            modifier = Modifier.size(48.dp).testTag("score_templates_close_button")
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = "Fermer", tint = palette.textPrimary)
                         }
@@ -169,15 +169,14 @@ fun ScoreTemplatesDialog(
                             val active = selectedCategory == cat
                             Box(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
                                     .height(48.dp)
+                                    .clickable { selectedCategory = cat }
+                                    .testTag("score_tpl_cat_${cat.name.lowercase()}")
                                     .padding(vertical = 6.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (active) palette.primary.copy(alpha = 0.22f) else palette.surface)
                                     .border(1.dp, if (active) palette.primary else palette.borderSubtle, RoundedCornerShape(8.dp))
-                                    .clickable { selectedCategory = cat }
-                                    .padding(horizontal = 12.dp)
-                                    .testTag("score_tpl_cat_${cat.name.lowercase()}"),
+                                    .padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(

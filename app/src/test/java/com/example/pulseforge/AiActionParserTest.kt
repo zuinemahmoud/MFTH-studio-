@@ -1,7 +1,11 @@
 package com.example.pulseforge
 
 import com.example.pulseforge.ai.AiActionParser
+import com.example.pulseforge.ai.LocalAlgorithmicGenerator
 import com.example.pulseforge.commands.CommandManager
+import com.example.pulseforge.model.MusicalKey
+import com.example.pulseforge.model.NoteEvent
+import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.providers.OpenAiCompatibleClient
 import com.example.pulseforge.providers.ProviderUrlValidator
@@ -122,6 +126,54 @@ class AiActionParserTest {
         val ctx = AiActionParser.buildCompactProjectContext(PulseForgeProject.createDefault())
         assertTrue(ctx.contains("\"bpm\":122.0"))
         assertTrue(ctx.contains("\"activePattern\":\"p1\""))
+        assertTrue(ctx.contains("\"playbackScope\""))
         assertFalse(ctx.contains("pcm", ignoreCase = true))
+    }
+
+    @Test
+    fun `set_steps on newly created multi-bar pattern preserves 32 step count`() {
+        val raw = """
+            {"resume":"Pattern 2 mesures","actions":[
+              {"op":"create_pattern","id":"p_bridge","bars":2},
+              {"op":"set_steps","pattern":"p_bridge","channel":"kick","steps":[0,4,8,12,16,20,24,28]}
+            ]}
+        """.trimIndent()
+        val initial = PulseForgeProject.createDefault()
+        val proposal = parser.parseProposal(raw, initial).getOrThrow()
+        val manager = CommandManager(initial)
+        manager.execute(proposal.toCompositeCommand(), recordUndo = true)
+
+        val bridge = manager.project.value.patterns.first { it.id == "p_bridge" }
+        assertEquals(32, bridge.stepCount)
+        assertEquals(32, bridge.channelSteps["kick"]?.size)
+        assertTrue(bridge.getStep("kick", 24).active)
+    }
+
+    @Test
+    fun `compact context includes melodicTracks and LocalAlgorithmicGenerator adapts key and new styles`() {
+        val base = PulseForgeProject.createDefault().copy(
+            key = MusicalKey(rootMidi = 62, scale = "Dorien"),
+            playbackScope = PlaybackScope.SONG,
+            songArrangement = listOf("p1", "p1")
+        )
+        val pat = base.activePattern.copy(channelNotes = mapOf("melody" to listOf(NoteEvent(62, 0L, 48L, 100))))
+        val proj = base.copy(patterns = listOf(pat))
+        val ctx = AiActionParser.buildCompactProjectContext(proj)
+        assertTrue(ctx.contains("\"songArrangement\""))
+        assertTrue(ctx.contains("\"melodicTracks\""))
+        assertTrue(ctx.contains("\"id\":\"melody\""))
+        assertTrue(ctx.contains("\"noteCount\":1"))
+
+        val ukGarage = LocalAlgorithmicGenerator.generateFromPrompt("Fais un beat UK Garage 2-step", proj)
+        assertTrue(ukGarage.commands.isNotEmpty())
+        assertTrue(ukGarage.resume.contains("UK Garage", ignoreCase = true))
+
+        val phonk = LocalAlgorithmicGenerator.generateFromPrompt("Beat phonk drift sombre", proj)
+        assertTrue(phonk.commands.isNotEmpty())
+        assertTrue(phonk.resume.contains("Phonk", ignoreCase = true))
+
+        val melody = LocalAlgorithmicGenerator.generateFromPrompt("Génère une mélodie", proj)
+        assertTrue(melody.commands.isNotEmpty())
+        assertTrue(melody.resume.contains("Dorien"))
     }
 }

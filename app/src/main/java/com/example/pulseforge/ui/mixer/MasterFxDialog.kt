@@ -96,7 +96,8 @@ internal fun MasterFxDialog(
                             Box(
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .height(36.dp)
+                                    .height(48.dp)
+                                    .padding(vertical = 6.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(if (selected) palette.secondary.copy(alpha = 0.24f) else palette.surfaceElevated)
                                     .border(1.dp, if (selected) palette.secondary else palette.borderSubtle, RoundedCornerShape(6.dp))

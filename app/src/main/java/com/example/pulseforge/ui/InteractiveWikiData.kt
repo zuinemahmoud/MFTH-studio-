@@ -49,14 +49,14 @@ object InteractiveWikiCatalog {
         ),
         WikiArticle(
             id = "samples",
-            title = "Samples, Micro & Découpeur",
+            title = "Samples, Micro, Découpeur & Bibliothèques Open",
             tabId = "samples",
             tabLabel = "Samples",
-            keywords = listOf("sample", "micro", "enregistrer", "slice", "tranches", "bpm", "kit"),
-            summary = "Importez des fichiers audio, enregistrez au micro ou découpez des boucles en tranches envoyées au Rack.",
+            keywords = listOf("sample", "micro", "enregistrer", "slice", "tranches", "bpm", "kit", "open", "cc0", "télécharger"),
+            summary = "Importez des fichiers audio, enregistrez au micro, explorez 12 bibliothèques open/CC0 par catégorie ou téléchargez une URL HTTPS directe.",
             steps = listOf(
-                "Importez un son via le sélecteur Android sans permission invasive.",
-                "Découpez automatiquement en tranches et touchez « Envoyer au Rack »."
+                "Filtrez les bibliothèques open (Drums, One-shots, Orchestre, FX, Lo-Fi/Bass) ou téléchargez via URL HTTPS directe (≤ 15 Mo).",
+                "Découpez automatiquement en tranches, touchez « Envoyer au Rack » ou passez en Partition pour composer."
             )
         ),
         WikiArticle(
@@ -99,14 +99,14 @@ object InteractiveWikiCatalog {
         ),
         WikiArticle(
             id = "score",
-            title = "Partition & Piano Roll",
+            title = "Partition, Piano Roll & Import MIDI",
             tabId = "score",
             tabLabel = "Partition",
-            keywords = listOf("partition", "piano", "roll", "note", "mélodie", "accord", "gamme", "hijaz", "strum"),
-            summary = "Basculez entre Piano Roll tactile et vue Portée pour écrire mélodies, basses et accords.",
+            keywords = listOf("partition", "piano", "roll", "note", "mélodie", "accord", "gamme", "hijaz", "strum", "midi", "synthé"),
+            summary = "Basculez entre Piano Roll tactile (redimensionnement & vélocité) et vue Portée, importez un fichier .mid avec tempo détecté et écoutez le synthé polyphonique en direct.",
             steps = listOf(
-                "Utilisez les Actions rapides pour transposer, quantifier ou appliquer un effet Strum.",
-                "Exportez vos notes au format MIDI standard."
+                "Choisissez votre piste (mélodie, basse ou synthé) et chargez l'un des 20 modèles musicaux prêts à l'emploi.",
+                "Lors d'un import MIDI (.mid), touchez « Appliquer BPM » dans le bandeau pour caler le projet instantanément."
             )
         ),
         WikiArticle(
@@ -180,8 +180,8 @@ object InteractiveWikiCatalog {
             title = "Bibliothèque de Presets, Favoris & Sauvegarde JSON",
             tabId = "mixer",
             tabLabel = "Mixeur",
-            keywords = listOf("preset", "favori", "dupliquer", "exporter", "importer", "json", "bibliothèque", "doublon", "amapiano", "dub", "dnb", "funk"),
-            summary = "10 presets intégrés + vos réglages favoris : dupliquez, modifiez, filtrez sans accents et exportez un preset ou toute la bibliothèque en JSON sans doublons.",
+            keywords = listOf("preset", "favori", "dupliquer", "exporter", "importer", "json", "bibliothèque", "doublon", "uk garage", "phonk", "neo-soul", "amapiano", "dub", "dnb"),
+            summary = "22 presets intégrés (UK Garage, Phonk, Neo-Soul, Salsa, Psytrance, Raï, Dub…) + vos réglages favoris : dupliquez, modifiez et exportez en JSON sans doublons.",
             steps = listOf(
                 "Ouvrez « Presets » depuis le Menu Intelligent IA ou le bouton ⚡ Accès rapide.",
                 "Touchez « Capturer » pour sauvegarder votre tempo, swing, FX Master et gains actuels.",

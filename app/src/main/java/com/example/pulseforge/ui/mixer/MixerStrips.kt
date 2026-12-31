@@ -140,7 +140,8 @@ internal fun MixerChannelStrip(
             modifier = Modifier
                 .fillMaxWidth()
                 .minimumInteractiveComponentSize()
-                .height(34.dp)
+                .height(48.dp)
+                .padding(vertical = 6.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(if (fxActive) palette.secondary.copy(alpha = 0.16f) else palette.surfaceElevated)
                 .border(
@@ -150,6 +151,7 @@ internal fun MixerChannelStrip(
                 )
                 .clickable(onClick = onOpenFx)
                 .padding(horizontal = 6.dp)
+                .semantics { contentDescription = "Effets ${channel.name}" }
                 .testTag("mixer_fx_${channel.id}"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -249,7 +251,7 @@ internal fun MixerChannelStrip(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(24.dp)
+                    .minimumInteractiveComponentSize()
             )
         }
 
@@ -340,11 +342,14 @@ internal fun MasterAndBusStrip(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .minimumInteractiveComponentSize()
+                .height(48.dp)
+                .padding(vertical = 6.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(palette.primary.copy(alpha = 0.2f))
                 .border(1.dp, palette.primary, RoundedCornerShape(7.dp))
-                .clickable(onClick = onOpenMasterFx),
+                .clickable(onClick = onOpenMasterFx)
+                .semantics { contentDescription = "Ouvrir les effets Master" },
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -364,11 +369,13 @@ internal fun MasterAndBusStrip(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 8.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(if (masterFx.delayEnabled) palette.secondary.copy(alpha = 0.16f) else palette.background)
                     .border(0.6.dp, if (masterFx.delayEnabled) palette.secondary else palette.borderSubtle, RoundedCornerShape(4.dp))
-                    .clickable(onClick = onOpenMasterFx)
-                    .padding(vertical = 3.dp),
+                    .clickable(onClick = onOpenMasterFx),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -383,11 +390,13 @@ internal fun MasterAndBusStrip(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 8.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(if (masterFx.reverbEnabled) palette.primary.copy(alpha = 0.16f) else palette.background)
                     .border(0.6.dp, if (masterFx.reverbEnabled) palette.primary else palette.borderSubtle, RoundedCornerShape(4.dp))
-                    .clickable(onClick = onOpenMasterFx)
-                    .padding(vertical = 3.dp),
+                    .clickable(onClick = onOpenMasterFx),
                 contentAlignment = Alignment.Center
             ) {
                 Text(

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +23,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
@@ -66,6 +69,15 @@ private enum class OpenLibTab(val label: String) {
     DIRECT_URL("URL directe")
 }
 
+private enum class OpenLibCategoryFilter(val label: String, val tag: String, val matchTokens: List<String>) {
+    ALL("Tous", "all", emptyList()),
+    DRUMS("Drums", "drums", listOf("drums", "808", "percs", "house")),
+    ONESHOTS("One-shots", "oneshots", listOf("one-shots", "sfx", "impacts")),
+    ORCHESTRA("Orchestre", "orchestre", listOf("orchestre", "acoustique", "piano", "cordes", "vents")),
+    FX("FX", "fx", listOf("fx", "textures", "foley", "cinéma")),
+    LOFI_BASS("Lo-Fi / Bass", "lofi_bass", listOf("lo-fi", "bass", "synth", "retro", "vintage"))
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OpenSampleLibrariesDialog(
@@ -78,18 +90,24 @@ fun OpenSampleLibrariesDialog(
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(OpenLibTab.CATALOG) }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf(OpenLibCategoryFilter.ALL) }
     var directUrl by remember { mutableStateOf("") }
     var customName by remember { mutableStateOf("") }
     var browserError by remember { mutableStateOf<String?>(null) }
 
-    val filteredLibs = remember(searchQuery) {
+    val filteredLibs = remember(searchQuery, selectedCategory) {
         val q = searchQuery.trim().lowercase()
         OpenSampleCatalog.libraries.filter { lib ->
-            q.isEmpty() ||
+            val catOk = selectedCategory == OpenLibCategoryFilter.ALL || lib.categories.any { cat ->
+                val lc = cat.lowercase()
+                selectedCategory.matchTokens.any { tok -> lc.contains(tok) }
+            }
+            val queryOk = q.isEmpty() ||
                 lib.name.lowercase().contains(q) ||
                 lib.licenseBadge.lowercase().contains(q) ||
                 lib.description.lowercase().contains(q) ||
                 lib.categories.any { it.lowercase().contains(q) }
+            catOk && queryOk
         }
     }
 
@@ -149,7 +167,7 @@ fun OpenSampleLibrariesDialog(
                         IconButton(
                             onClick = onDismiss,
                             enabled = !isDownloading,
-                            modifier = Modifier.testTag("open_libs_close_button")
+                            modifier = Modifier.size(48.dp).testTag("open_libs_close_button")
                         ) {
                             Icon(Icons.Filled.Close, contentDescription = "Fermer", tint = palette.textPrimary)
                         }
@@ -217,10 +235,42 @@ fun OpenSampleLibrariesDialog(
                                 .testTag("open_libs_search_input")
                         )
 
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OpenLibCategoryFilter.entries.forEach { cat ->
+                                val active = selectedCategory == cat
+                                Box(
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) palette.primary.copy(alpha = 0.22f) else palette.surface)
+                                        .border(1.dp, if (active) palette.primary else palette.borderSubtle, RoundedCornerShape(8.dp))
+                                        .clickable { selectedCategory = cat }
+                                        .padding(horizontal = 10.dp)
+                                        .testTag("open_lib_cat_${cat.tag}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = cat.label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            color = if (active) palette.primary else palette.textSecondary,
+                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false),
+                                .weight(1f, fill = false)
+                                .testTag("open_libs_list"),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(filteredLibs, key = { it.id }) { lib ->
@@ -335,7 +385,13 @@ fun OpenSampleLibrariesDialog(
                             )
                         )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedTextField(
                                 value = directUrl,
                                 onValueChange = { directUrl = it },

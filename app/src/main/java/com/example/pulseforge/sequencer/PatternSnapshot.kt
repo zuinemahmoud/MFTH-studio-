@@ -1,9 +1,13 @@
 package com.example.pulseforge.sequencer
 
 import com.example.pulseforge.audio.AutomationEvaluator
+import com.example.pulseforge.audio.MelodicTrackRenderer
 import com.example.pulseforge.model.AutomationLane
+import com.example.pulseforge.model.ChannelKind
 import com.example.pulseforge.model.MasterFxData
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.model.SynthParams
+import com.example.pulseforge.synth.SynthParams as DspSynthParams
 
 /**
  * Pre-resolved automation target published off the audio thread so real-time DSP
@@ -71,7 +75,20 @@ class PatternSnapshot(
     // Master / send FX bus settings
     val masterFx: MasterFxData,
     // Pre-compiled automations
-    val compiledAutomations: Array<CompiledAutomation>
+    val compiledAutomations: Array<CompiledAutomation>,
+    // Pre-compiled melodic tracks & sorted notes (zero-alloc real-time/offline poly-synth)
+    val noteTrackCount: Int = 0,
+    val noteTrackChannelIdx: IntArray = EMPTY_INT,
+    val noteTrackVolumes: FloatArray = EMPTY_FLOAT,
+    val noteTrackPans: FloatArray = EMPTY_FLOAT,
+    val noteTrackMuted: BooleanArray = EMPTY_BOOL,
+    val noteTrackParams: Array<DspSynthParams> = EMPTY_PARAMS,
+    val noteCount: Int = 0,
+    val noteStartTick: LongArray = EMPTY_LONG,
+    val noteEndTick: LongArray = EMPTY_LONG,
+    val noteMidi: IntArray = EMPTY_INT,
+    val noteVelocity: FloatArray = EMPTY_FLOAT,
+    val noteTrackIdx: IntArray = EMPTY_INT
 ) {
     fun stepIndex(channelIdx: Int, stepIdx: Int): Int = channelIdx * PulseForgeProject.MAX_STEPS + stepIdx
 
@@ -202,6 +219,68 @@ class PatternSnapshot(
                 if (entry != null) compiled.add(entry)
             }
 
+            // Compile melodic tracks & notes sorted by startTick ascending
+            val noteKeys = LinkedHashSet<String>(MelodicTrackRenderer.MAX_MELODIC_TRACKS)
+            for (c in 0 until chCount) {
+                val ch = channels[c]
+                if (ch.kind == ChannelKind.POLY_SYNTH || pattern.channelNotes.containsKey(ch.id)) {
+                    noteKeys.add(ch.id)
+                }
+            }
+            for (k in pattern.channelNotes.keys) {
+                noteKeys.add(k)
+            }
+            val trackList = noteKeys.take(MelodicTrackRenderer.MAX_MELODIC_TRACKS)
+            val noteTrackCount = trackList.size
+            val nChIdx = IntArray(noteTrackCount) { -1 }
+            val nVol = FloatArray(noteTrackCount)
+            val nPan = FloatArray(noteTrackCount)
+            val nMuted = BooleanArray(noteTrackCount)
+            val nParams = Array(noteTrackCount) { DspSynthParams() }
+            val loopEndTick = (stepCount * PulseForgeProject.TICKS_PER_STEP).toLong()
+
+            data class RawNote(val start: Long, val end: Long, val midi: Int, val vel: Float, val track: Int)
+            val rawNotes = ArrayList<RawNote>()
+
+            for (t in 0 until noteTrackCount) {
+                val id = trackList[t]
+                val chIdx = idToIdx[id] ?: -1
+                nChIdx[t] = chIdx
+                if (chIdx >= 0) {
+                    val ch = channels[chIdx]
+                    nVol[t] = ch.volume
+                    nPan[t] = ch.pan
+                    nMuted[t] = mutedEff[chIdx]
+                    nParams[t] = toDspParams(ch.synthParams ?: defaultSynthForId(id))
+                } else {
+                    nVol[t] = 0.82f
+                    nPan[t] = 0f
+                    nMuted[t] = anySolo
+                    nParams[t] = toDspParams(defaultSynthForId(id))
+                }
+                val evs = pattern.channelNotes[id].orEmpty()
+                for (ev in evs) {
+                    val st = ev.startTick.coerceIn(0L, loopEndTick - 1L)
+                    val en = (st + ev.durationTicks.coerceAtLeast(1L)).coerceAtMost(loopEndTick)
+                    rawNotes.add(RawNote(st, en, ev.midiNote.coerceIn(0, 127), (ev.velocity / 127f).coerceIn(0.05f, 1f), t))
+                }
+            }
+            rawNotes.sortBy { it.start }
+            val totalNotes = rawNotes.size
+            val nStart = LongArray(totalNotes)
+            val nEnd = LongArray(totalNotes)
+            val nMidi = IntArray(totalNotes)
+            val nVel = FloatArray(totalNotes)
+            val nTrack = IntArray(totalNotes)
+            for (i in 0 until totalNotes) {
+                val r = rawNotes[i]
+                nStart[i] = r.start
+                nEnd[i] = r.end
+                nMidi[i] = r.midi
+                nVel[i] = r.vel
+                nTrack[i] = r.track
+            }
+
             return PatternSnapshot(
                 channelCount = chCount,
                 stepCount = stepCount,
@@ -233,8 +312,70 @@ class PatternSnapshot(
                 mixSendDelay = mixSendDelay,
                 mixSendReverb = mixSendReverb,
                 masterFx = project.masterFx,
-                compiledAutomations = compiled.toTypedArray()
+                compiledAutomations = compiled.toTypedArray(),
+                noteTrackCount = noteTrackCount,
+                noteTrackChannelIdx = nChIdx,
+                noteTrackVolumes = nVol,
+                noteTrackPans = nPan,
+                noteTrackMuted = nMuted,
+                noteTrackParams = nParams,
+                noteCount = totalNotes,
+                noteStartTick = nStart,
+                noteEndTick = nEnd,
+                noteMidi = nMidi,
+                noteVelocity = nVel,
+                noteTrackIdx = nTrack
             )
         }
+
+        private fun defaultSynthForId(id: String): SynthParams {
+            val low = id.lowercase()
+            return if ("bass" in low || "sub" in low) {
+                SynthParams(
+                    presetName = "Auto Bass",
+                    osc1Wave = "saw",
+                    osc2Wave = "square",
+                    osc3Wave = "sine",
+                    cutoffHz = 820f,
+                    resonance = 0.34f,
+                    attackSec = 0.008f,
+                    decaySec = 0.22f,
+                    sustain = 0.45f,
+                    releaseSec = 0.14f
+                )
+            } else {
+                SynthParams(
+                    presetName = "Auto Synth",
+                    osc1Wave = "saw",
+                    osc2Wave = "triangle",
+                    osc3Wave = "sine",
+                    cutoffHz = 2800f,
+                    resonance = 0.22f,
+                    attackSec = 0.008f,
+                    decaySec = 0.24f,
+                    sustain = 0.55f,
+                    releaseSec = 0.22f
+                )
+            }
+        }
+
+        private fun toDspParams(src: SynthParams): DspSynthParams = DspSynthParams(
+            presetName = src.presetName,
+            osc1Wave = src.osc1Wave,
+            osc2Wave = src.osc2Wave,
+            osc3Wave = src.osc3Wave,
+            cutoffHz = src.cutoffHz,
+            resonance = src.resonance,
+            attackSec = src.attackSec,
+            decaySec = src.decaySec,
+            sustain = src.sustain,
+            releaseSec = src.releaseSec
+        )
+
+        private val EMPTY_INT = IntArray(0)
+        private val EMPTY_FLOAT = FloatArray(0)
+        private val EMPTY_BOOL = BooleanArray(0)
+        private val EMPTY_LONG = LongArray(0)
+        private val EMPTY_PARAMS = emptyArray<DspSynthParams>()
     }
 }
