@@ -18,8 +18,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -139,7 +141,9 @@ internal fun RackToolbar(
     onSwingChange: (Float) -> Unit,
     onMasterVolumeChange: (Float) -> Unit,
     onClearPattern: () -> Unit,
-    onOpenContextualActions: () -> Unit
+    onOpenContextualActions: () -> Unit,
+    onAddChannel: () -> Unit = {},
+    onOpenSynth: () -> Unit = {}
 ) {
     val palette = LocalStudioPalette.current
     var swingDragging by remember { mutableStateOf(false) }
@@ -355,6 +359,42 @@ internal fun RackToolbar(
                         fontWeight = FontWeight.Bold
                     )
                 )
+            }
+
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.primary.copy(alpha = 0.14f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                    .clickable(onClick = onAddChannel)
+                    .padding(horizontal = 10.dp)
+                    .testTag("rack_add_channel_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "Ajouter un canal", tint = palette.primary, modifier = Modifier.size(16.dp))
+                Text("Canal", style = MaterialTheme.typography.labelSmall.copy(color = palette.primary, fontWeight = FontWeight.Bold))
+            }
+
+            Row(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenSynth)
+                    .padding(horizontal = 10.dp)
+                    .testTag("rack_open_synth_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.Filled.Piano, contentDescription = "Ouvrir l'éditeur Synthé", tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+                Text("Synthé", style = MaterialTheme.typography.labelSmall.copy(color = palette.textPrimary, fontWeight = FontWeight.Bold))
             }
 
             Row(

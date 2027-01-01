@@ -14,12 +14,14 @@ import com.example.pulseforge.audio.MidiTarget
 import com.example.pulseforge.audio.MixerConsolePreset
 import com.example.pulseforge.audio.PulseAudioEngine
 import com.example.pulseforge.audio.StudioPresets
+import com.example.pulseforge.commands.AddChannelCommand
 import com.example.pulseforge.commands.AddPatternToSongCommand
 import com.example.pulseforge.commands.ClearAutomationLaneCommand
 import com.example.pulseforge.commands.ClearPatternCommand
 import com.example.pulseforge.commands.ClearSongArrangementCommand
 import com.example.pulseforge.commands.CommandManager
 import com.example.pulseforge.commands.DeleteAutomationLaneCommand
+import com.example.pulseforge.commands.DeleteChannelCommand
 import com.example.pulseforge.commands.DeletePatternCommand
 import com.example.pulseforge.commands.DuplicatePatternCommand
 import com.example.pulseforge.commands.MoveSongSectionCommand
@@ -44,6 +46,7 @@ import com.example.pulseforge.commands.ToggleAutomationLaneEnabledCommand
 import com.example.pulseforge.commands.ToggleChannelMuteCommand
 import com.example.pulseforge.commands.ToggleChannelSoloCommand
 import com.example.pulseforge.commands.ToggleStepCommand
+import com.example.pulseforge.commands.UpdateChannelInstrumentCommand
 import com.example.pulseforge.commands.UpdateMasterFxCommand
 import com.example.pulseforge.commands.UpdateMixerChannelCommand
 import com.example.pulseforge.commands.UpsertAutomationLaneCommand
@@ -52,10 +55,13 @@ import com.example.pulseforge.files.PresetCategory
 import com.example.pulseforge.files.ProjectRepository
 import com.example.pulseforge.model.AutomationLane
 import com.example.pulseforge.model.ChannelData
+import com.example.pulseforge.model.ChannelKind
+import com.example.pulseforge.model.DrumType
 import com.example.pulseforge.model.MasterFxData
 import com.example.pulseforge.model.MixerChannelData
 import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.model.SynthParams
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -427,9 +433,18 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         execute(ToggleChannelMuteCommand(channelId))
     }
 
-    fun toggleChannelSolo(channelId: String) {
-        execute(ToggleChannelSoloCommand(channelId))
-    }
+    fun toggleChannelSolo(channelId: String) = execute(ToggleChannelSoloCommand(channelId))
+
+    fun addChannel(name: String, kind: ChannelKind, drumType: DrumType = DrumType.KICK, colorHex: Long = drumType.colorHex, synthParams: SynthParams? = null) =
+        execute(AddChannelCommand(name, kind, drumType, colorHex, synthParams))
+
+    fun deleteChannel(channelId: String) = execute(DeleteChannelCommand(channelId))
+
+    fun updateChannelInstrument(
+        channelId: String, name: String? = null, drumType: DrumType? = null,
+        pitchSemitones: Float? = null, decayScale: Float? = null, synthParams: SynthParams? = null,
+        volume: Float? = null, pan: Float? = null, recordUndo: Boolean = false
+    ) = execute(UpdateChannelInstrumentCommand(channelId, name, drumType, pitchSemitones, decayScale, synthParams, volume, pan), recordUndo)
 
     fun auditionChannel(channel: ChannelData, velocity: Float = 0.92f) {
         if (channel.kind == com.example.pulseforge.model.ChannelKind.POLY_SYNTH) {

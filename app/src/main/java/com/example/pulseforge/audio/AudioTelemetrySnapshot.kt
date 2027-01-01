@@ -283,7 +283,9 @@ internal object AudioTrackFactory {
             vel = cmdSlot.fArg0,
             channelVolume = cmdSlot.fArg1,
             pan = pan.coerceIn(-1f, 1f),
-            channelIndex = matchedCh
+            channelIndex = matchedCh,
+            pitchSemitones = if (matchedCh in snap.channelPitchSemitones.indices) snap.channelPitchSemitones[matchedCh] else 0f,
+            decayScale = if (matchedCh in snap.channelDecayScale.indices) snap.channelDecayScale[matchedCh] else 1.0f
         )
     }
 

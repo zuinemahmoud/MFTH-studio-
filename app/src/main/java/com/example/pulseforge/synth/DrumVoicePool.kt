@@ -1,6 +1,7 @@
 package com.example.pulseforge.synth
 
 import com.example.pulseforge.model.DrumType
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -142,7 +143,9 @@ class DrumVoicePool(
         channelVolume: Float,
         pan: Float,
         channelIndex: Int = -1,
-        accent: Boolean = false
+        accent: Boolean = false,
+        pitchSemitones: Float = 0f,
+        decayScale: Float = 1.0f
     ) {
         val clampedVel = vel.coerceIn(0.05f, 1.0f)
         val totalGain = clampedVel * channelVolume.coerceIn(0f, 1.25f)
@@ -162,7 +165,10 @@ class DrumVoicePool(
         velocity[slot] = clampedVel
         gainL[slot] = totalGain * FastDspMath.panLeft(pan)
         gainR[slot] = totalGain * FastDspMath.panRight(pan)
-        pitchScale[slot] = if (accent) 1.5f else 1.0f
+        val pMul = if (accent) 1.5f else 2f.pow(pitchSemitones.coerceIn(-12f, 12f) / 12f)
+        pitchScale[slot] = pMul
+        val dScale = decayScale.coerceIn(0.35f, 2.5f)
+        val unitDecay = dScale in 0.99f..1.01f
 
         phase1[slot] = 0f
         phase2[slot] = 0f
@@ -188,8 +194,8 @@ class DrumVoicePool(
                 ampEnv2[slot] = 0.35f
                 pitchEnv[slot] = 1.0f
                 clickEnv[slot] = 0.55f + 0.45f * clampedVel
-                ampDecay[slot] = kickAmpDec
-                ampDecay2[slot] = FastDspMath.expDecayPerSample(0.085f, sampleRate)
+                ampDecay[slot] = if (unitDecay) kickAmpDec else FastDspMath.expDecayPerSample(0.24f * dScale, sampleRate)
+                ampDecay2[slot] = FastDspMath.expDecayPerSample(0.085f * dScale, sampleRate)
                 pitchDecay[slot] = kickPitchDec
                 clickDecay[slot] = kickClickDec
             }
@@ -198,11 +204,11 @@ class DrumVoicePool(
                 ampEnv2[slot] = 1.0f
                 pitchEnv[slot] = 1.0f
                 clickEnv[slot] = 1.0f
-                ampDecay[slot] = snareBodyDec
-                ampDecay2[slot] = snareNoiseDec
+                ampDecay[slot] = if (unitDecay) snareBodyDec else FastDspMath.expDecayPerSample(0.068f * dScale, sampleRate)
+                ampDecay2[slot] = if (unitDecay) snareNoiseDec else FastDspMath.expDecayPerSample(0.145f * dScale, sampleRate)
                 pitchDecay[slot] = FastDspMath.expDecayPerSample(0.018f, sampleRate)
                 clickDecay[slot] = FastDspMath.expDecayPerSample(0.004f, sampleRate)
-                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * (2400.0 + 1800.0 * clampedVel) / sampleRate)).toFloat()
+                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * ((2400.0 + 1800.0 * clampedVel) * pMul) / sampleRate)).toFloat().coerceIn(0.05f, 0.95f)
                 filterQ[slot] = 0.65f
             }
             typeClap -> {
@@ -210,21 +216,21 @@ class DrumVoicePool(
                 ampEnv2[slot] = 0.72f
                 burstCounter[slot] = 0
                 burstStage[slot] = 0
-                ampDecay[slot] = clapBurstDec
-                ampDecay2[slot] = clapTailDec
-                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * 1350.0 / sampleRate)).toFloat().coerceIn(0.05f, 0.85f)
+                ampDecay[slot] = if (unitDecay) clapBurstDec else FastDspMath.expDecayPerSample(0.011f * dScale, sampleRate)
+                ampDecay2[slot] = if (unitDecay) clapTailDec else FastDspMath.expDecayPerSample(0.165f * dScale, sampleRate)
+                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * (1350.0 * pMul) / sampleRate)).toFloat().coerceIn(0.05f, 0.85f)
                 filterQ[slot] = 0.42f
             }
             typeClosedHat -> {
                 ampEnv[slot] = 1.0f
-                ampDecay[slot] = cHatDec
-                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * 7600.0 / sampleRate)).toFloat().coerceIn(0.1f, 1.15f)
+                ampDecay[slot] = if (unitDecay) cHatDec else FastDspMath.expDecayPerSample(0.042f * dScale, sampleRate)
+                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * (7600.0 * pMul) / sampleRate)).toFloat().coerceIn(0.1f, 1.15f)
                 filterQ[slot] = 0.72f
             }
             typeOpenHat -> {
                 ampEnv[slot] = 1.0f
-                ampDecay[slot] = oHatDec
-                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * 6800.0 / sampleRate)).toFloat().coerceIn(0.1f, 1.15f)
+                ampDecay[slot] = if (unitDecay) oHatDec else FastDspMath.expDecayPerSample(0.32f * dScale, sampleRate)
+                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * (6800.0 * pMul) / sampleRate)).toFloat().coerceIn(0.1f, 1.15f)
                 filterQ[slot] = 0.68f
                 chokeRelease[slot] = chokeDec
             }
@@ -232,10 +238,10 @@ class DrumVoicePool(
                 ampEnv[slot] = 1.0f
                 ampEnv2[slot] = 1.0f
                 clickEnv[slot] = 1.0f
-                ampDecay[slot] = rimBodyDec
-                ampDecay2[slot] = FastDspMath.expDecayPerSample(0.008f, sampleRate)
+                ampDecay[slot] = if (unitDecay) rimBodyDec else FastDspMath.expDecayPerSample(0.022f * dScale, sampleRate)
+                ampDecay2[slot] = FastDspMath.expDecayPerSample(0.008f * dScale, sampleRate)
                 clickDecay[slot] = rimClickDec
-                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * 1950.0 / sampleRate)).toFloat().coerceIn(0.05f, 0.9f)
+                filterF[slot] = (2.0 * kotlin.math.sin(kotlin.math.PI * (1950.0 * pMul) / sampleRate)).toFloat().coerceIn(0.05f, 0.9f)
                 filterQ[slot] = 0.25f
             }
             typeMetronome -> {
@@ -244,7 +250,7 @@ class DrumVoicePool(
             }
             else -> {
                 ampEnv[slot] = 1.0f
-                ampDecay[slot] = kickAmpDec
+                ampDecay[slot] = if (unitDecay) kickAmpDec else FastDspMath.expDecayPerSample(0.24f * dScale, sampleRate)
             }
         }
     }
@@ -337,7 +343,7 @@ class DrumVoicePool(
 
                 when (type) {
                     typeKick -> {
-                        val freq = 44f + 138f * pEnv * pEnv
+                        val freq = (44f + 138f * pEnv * pEnv) * pScale
                         p1 += twoPi * freq * invSr
                         if (p1 > twoPi) p1 -= twoPi
                         val body = sin(p1) * env
@@ -349,8 +355,8 @@ class DrumVoicePool(
                         pEnv *= pDec; env *= dec1; env2 *= dec2; cEnv *= cDec
                     }
                     typeSnare -> {
-                        val freqA = 184f + 62f * pEnv
-                        val freqB = 332f + 95f * pEnv
+                        val freqA = (184f + 62f * pEnv) * pScale
+                        val freqB = (332f + 95f * pEnv) * pScale
                         p1 += twoPi * freqA * invSr; p2 += twoPi * freqB * invSr
                         if (p1 > twoPi) p1 -= twoPi; if (p2 > twoPi) p2 -= twoPi
                         val body = (sin(p1) * 0.65f + sin(p2) * 0.35f) * env
@@ -385,12 +391,13 @@ class DrumVoicePool(
                         if (bStg >= 3) env2 *= dec2
                     }
                     typeClosedHat, typeOpenHat -> {
-                        p1 += hatFreq1 * invSr; if (p1 >= 1f) p1 -= 1f
-                        p2 += hatFreq2 * invSr; if (p2 >= 1f) p2 -= 1f
-                        p3 += hatFreq3 * invSr; if (p3 >= 1f) p3 -= 1f
-                        p4 += hatFreq4 * invSr; if (p4 >= 1f) p4 -= 1f
-                        p5 += hatFreq5 * invSr; if (p5 >= 1f) p5 -= 1f
-                        p6 += hatFreq6 * invSr; if (p6 >= 1f) p6 -= 1f
+                        val invSrP = invSr * pScale
+                        p1 += hatFreq1 * invSrP; if (p1 >= 1f) p1 -= 1f
+                        p2 += hatFreq2 * invSrP; if (p2 >= 1f) p2 -= 1f
+                        p3 += hatFreq3 * invSrP; if (p3 >= 1f) p3 -= 1f
+                        p4 += hatFreq4 * invSrP; if (p4 >= 1f) p4 -= 1f
+                        p5 += hatFreq5 * invSrP; if (p5 >= 1f) p5 -= 1f
+                        p6 += hatFreq6 * invSrP; if (p6 >= 1f) p6 -= 1f
                         var osc = 0f
                         osc += if (p1 < 0.5f) 1f else -1f
                         osc += if (p2 < 0.5f) 1f else -1f
@@ -411,7 +418,7 @@ class DrumVoicePool(
                         env *= dec1
                     }
                     typeRim -> {
-                        p1 += twoPi * 485f * invSr; p2 += twoPi * 1690f * invSr
+                        p1 += twoPi * (485f * pScale) * invSr; p2 += twoPi * (1690f * pScale) * invSr
                         if (p1 > twoPi) p1 -= twoPi; if (p2 > twoPi) p2 -= twoPi
                         val wood = (sin(p1) * 0.62f + sin(p2) * 0.48f) * env
                         sL = FastDspMath.nextSeed(sL)

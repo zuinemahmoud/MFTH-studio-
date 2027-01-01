@@ -35,6 +35,19 @@ object InteractiveWikiCatalog {
             )
         ),
         WikiArticle(
+            id = "synth",
+            title = "Synthé, Batterie & Éditeur d'instruments",
+            tabId = "synth",
+            tabLabel = "Synthé",
+            keywords = listOf("synthé", "synth", "adsr", "filtre", "oscillateur", "pitch", "decay", "batterie", "canal", "preset", "clavier"),
+            summary = "Façonnez chaque canal batterie (type, accordage ±12 dt, decay) ou synthé polyphonique (3 oscillateurs, filtre SVF, courbe ADSR) et créez/supprimez vos canaux.",
+            steps = listOf(
+                "Sélectionnez un canal dans la barre du haut ou touchez « + Canal » pour ajouter une batterie ou un synthé poly.",
+                "Glissez les curseurs ADSR et Filtre pour observer la courbe en temps réel, puis testez via le pad ou le mini-clavier.",
+                "Depuis le Rack, touchez l'icône réglage d'un canal pour ouvrir son éditeur rapide sans quitter le séquenceur."
+            )
+        ),
+        WikiArticle(
             id = "mixer",
             title = "Mixeur, Bus FX & Sidechain",
             tabId = "mixer",
@@ -158,7 +171,7 @@ object InteractiveWikiCatalog {
             summary = "Auto-détection Bluetooth/casque, bandeau d'alerte latence dans Mode Live, AudioFocus propre et profil JSON portable.",
             steps = listOf(
                 "En Bluetooth ou dès qu'une coupure apparaît, touchez « Activer Stable » dans le bandeau audio du Mode Live.",
-                "Depuis le Menu Intelligent (bouton IA flottant) ou « À propos MFTH », exportez votre profil portable ou consultez le journal."
+                "Depuis le Menu Intelligent (bouton IA flottant) ou « À propos », exportez votre profil portable ou consultez le journal."
             ),
             category = WikiCategory.AUDIO_BT
         ),
@@ -197,7 +210,7 @@ object InteractiveWikiCatalog {
             keywords = listOf("raccourci", "action", "ordre", "suggestion", "haptique", "annuler", "mode a", "mode b", "dub", "funk", "dnb", "hats", "swing"),
             summary = "Réordonnez vos actions rapides (↑/↓) conservées dans votre profil portable, testez Hats OFF / Swing + / IA Dub / Funk / DnB et profitez des suggestions IA contextualisées.",
             steps = listOf(
-                "Appui long sur l'icône PulseForge sur votre écran d'accueil Android pour ouvrir Rack, Mixeur, IA ou Diagnostic.",
+                "Appui long sur l'icône Drums Forge sur votre écran d'accueil Android pour ouvrir Rack, Mixeur, IA ou Diagnostic.",
                 "Touchez l'icône réglages de la barre Quick Actions pour épingler, réorganiser (↑ / ↓) ou rétablir l'ordre par défaut.",
                 "Les suggestions contextuelles s'adaptent au CPU, Bluetooth, vélocités plates, onglet actif et Mode A / B / hors-ligne."
             ),

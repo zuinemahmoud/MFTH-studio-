@@ -11,11 +11,17 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.example.R
 import com.example.pulseforge.ai.QuickActionsRegistry
 import com.example.pulseforge.audio.AudioTelemetrySnapshot
+import com.example.pulseforge.model.ChannelData
+import com.example.pulseforge.model.ChannelKind
+import com.example.pulseforge.model.DrumType
 import com.example.pulseforge.model.NoteEvent
 import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.model.SynthParams
 import com.example.pulseforge.providers.AiRoutingMode
 import com.example.pulseforge.ui.export.ExportDialog
 import com.example.pulseforge.ui.samples.OpenSampleLibrariesDialog
@@ -24,6 +30,9 @@ import com.example.pulseforge.ui.score.ScoreScreen
 import com.example.pulseforge.ui.score.ScoreTemplateCategory
 import com.example.pulseforge.ui.score.ScoreTemplateLibrary
 import com.example.pulseforge.ui.score.ScoreTemplatesDialog
+import com.example.pulseforge.ui.synth.AddChannelDialog
+import com.example.pulseforge.ui.synth.ChannelInstrumentSheetDialog
+import com.example.pulseforge.ui.synth.SynthStudioScreen
 import com.example.ui.theme.PulseForgeTheme
 import com.example.ui.theme.StudioThemePreset
 import org.junit.Assert.assertEquals
@@ -282,5 +291,114 @@ class ComposeUiAndAccessibilityTest {
         composeRule.waitForIdle()
         assertEquals(128f, appliedBpm, 0.01f)
         assertTrue("Applying BPM should dismiss banner", bannerDismissed)
+    }
+
+    @Test
+    fun synthStudioScreen_switchesChannelsPresetsAndMeetsTouchTargets() {
+        val synthCh = ChannelData(
+            id = "lead",
+            name = "Lead Forge",
+            kind = ChannelKind.POLY_SYNTH,
+            drumType = DrumType.KICK,
+            colorHex = 0xFF00E5FFL,
+            synthParams = SynthParams(presetName = "Lead Cyber")
+        )
+        val drumCh = PulseForgeProject.createDefault().channels.first()
+        var selectedId = synthCh.id
+        var appliedPreset = ""
+        var auditionedMidi = -1
+        var addClicked = false
+
+        composeRule.setContent {
+            PulseForgeTheme(themePreset = StudioThemePreset.DAYLIGHT_STUDIO) {
+                SynthStudioScreen(
+                    channels = listOf(drumCh, synthCh),
+                    selectedChannelId = selectedId,
+                    onSelectChannel = { selectedId = it },
+                    onAddChannelClick = { addClicked = true },
+                    onDeleteChannel = {},
+                    onUpdateSynth = { _, sp -> appliedPreset = sp.presetName },
+                    onUpdateDrumType = { _, _ -> },
+                    onUpdatePitch = { _, _ -> },
+                    onUpdateDecay = { _, _ -> },
+                    onUpdateVolume = { _, _ -> },
+                    onUpdatePan = { _, _ -> },
+                    onResetDrumTuning = {},
+                    onBeginEdit = {},
+                    onAuditionChannel = {},
+                    onAuditionNote = { _, midi -> auditionedMidi = midi }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("synth_add_channel_button").assertHeightIsAtLeast(48.dp).performClick()
+        assertTrue(addClicked)
+        composeRule.onNodeWithTag("synth_preset_808_sub").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals("808 Sub", appliedPreset)
+        composeRule.onNodeWithTag("synth_key_60").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(60, auditionedMidi)
+    }
+
+    @Test
+    fun addChannelDialog_createsSynthChannelAndMeetsTouchTargets() {
+        var createdName = ""
+        var createdKind: ChannelKind? = null
+        var dismissed = false
+
+        composeRule.setContent {
+            PulseForgeTheme(themePreset = StudioThemePreset.CYBER_AMBER) {
+                AddChannelDialog(
+                    onCreate = { name, kind, _, _, _ ->
+                        createdName = name
+                        createdKind = kind
+                    },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("add_kind_synth").assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.onNodeWithTag("add_channel_confirm_button").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(ChannelKind.POLY_SYNTH, createdKind)
+        assertTrue(createdName.isNotBlank())
+        assertTrue(dismissed)
+    }
+
+    @Test
+    fun channelInstrumentSheet_andAppBranding_matchDrumsForge() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertEquals("Drums Forge", ctx.getString(R.string.app_name))
+        assertEquals("Projet Drums Forge", ctx.getString(R.string.project_dialog_title))
+
+        val ch = PulseForgeProject.createDefault().channels.first()
+        var resetCalled = false
+        var dismissed = false
+
+        composeRule.setContent {
+            PulseForgeTheme(themePreset = StudioThemePreset.CYBER_AMBER) {
+                ChannelInstrumentSheetDialog(
+                    channel = ch,
+                    canDelete = true,
+                    onRename = {},
+                    onUpdateSynth = {},
+                    onUpdateDrumType = {},
+                    onUpdatePitch = {},
+                    onUpdateDecay = {},
+                    onUpdateVolume = {},
+                    onUpdatePan = {},
+                    onResetDrumTuning = { resetCalled = true },
+                    onDelete = {},
+                    onBeginEdit = {},
+                    onAuditionChannel = {},
+                    onAuditionNote = {},
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drum_reset_tuning_button").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertTrue(resetCalled)
+        composeRule.onNodeWithTag("sheet_done_button").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertTrue(dismissed)
     }
 }

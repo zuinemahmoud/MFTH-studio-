@@ -142,10 +142,10 @@ internal object MidiAndMusicXmlCodec {
             if (metadata.artist.isNotBlank()) {
                 sb.appendLine("""    <creator type="composer">${escapeXml(metadata.artist.trim())}</creator>""")
             }
-            sb.appendLine("""    <encoding><software>PulseForge MFTH Studio</software></encoding>""")
+            sb.appendLine("""    <encoding><software>Drums Forge</software></encoding>""")
             sb.appendLine("""  </identification>""")
         }
-        sb.appendLine("""  <part-list><score-part id="P1"><part-name>PulseForge</part-name></score-part></part-list>""")
+        sb.appendLine("""  <part-list><score-part id="P1"><part-name>Drums Forge</part-name></score-part></part-list>""")
         sb.appendLine("""  <part id="P1">""")
         val ticksPerBeat = (PulseForgeProject.TICKS_PER_QUARTER * 4L / project.timeSignature.denominator.coerceAtLeast(1)).coerceAtLeast(24L)
         val ticksPerMeasure = (ticksPerBeat * project.timeSignature.numerator.coerceAtLeast(1)).coerceAtLeast(96L)

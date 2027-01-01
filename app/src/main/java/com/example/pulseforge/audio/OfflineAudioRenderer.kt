@@ -185,7 +185,9 @@ internal object OfflineAudioRenderer {
                 vel = snapshot.stepVelocity[flatIdx],
                 channelVolume = snapshot.channelVolumes[c],
                 pan = snapshot.channelPans[c],
-                channelIndex = c
+                channelIndex = c,
+                pitchSemitones = if (c < snapshot.channelPitchSemitones.size) snapshot.channelPitchSemitones[c] else 0f,
+                decayScale = if (c < snapshot.channelDecayScale.size) snapshot.channelDecayScale[c] else 1.0f
             )
         }
         return seed

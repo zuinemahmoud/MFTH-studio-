@@ -113,6 +113,9 @@ fun PulseForgeScreen(
 
     var activeTab by remember { mutableStateOf(PulseTab.RACK) }
     var editingStep by remember { mutableStateOf<StepEditTarget?>(null) }
+    var editingChannelId by remember { mutableStateOf<String?>(null) }
+    var selectedSynthChannelId by remember { mutableStateOf<String?>(null) }
+    var showAddChannelDialog by remember { mutableStateOf(false) }
     var showDiagnostic by remember { mutableStateOf(false) }
     var showProjectDialog by remember { mutableStateOf(false) }
     var showCustomizeQa by remember { mutableStateOf(false) }
@@ -145,7 +148,7 @@ fun PulseForgeScreen(
         if (!initialShortcutTab.isNullOrBlank()) {
             when (initialShortcutTab) {
                 "diag" -> showDiagnostic = true
-                "rack", "mixer", "samples", "auto", "live", "score", "mastering", "ai", "providers" ->
+                "rack", "synth", "mixer", "samples", "auto", "live", "score", "mastering", "ai", "providers" ->
                     activeTab = PulseTab.fromId(initialShortcutTab)
             }
             onShortcutConsumed()
@@ -364,7 +367,11 @@ fun PulseForgeScreen(
                     showMidiDialog = true
                 },
                 onOpenWiki = { showInteractiveWiki = true },
-                onShowPhaseNotice = { title, message, isAi -> phaseNotice = Triple(title, message, isAi) }
+                onShowPhaseNotice = { title, message, isAi -> phaseNotice = Triple(title, message, isAi) },
+                selectedSynthChannelId = selectedSynthChannelId,
+                onSelectSynthChannel = { selectedSynthChannelId = it },
+                onEditChannel = { editingChannelId = it.id },
+                onAddChannel = { showAddChannelDialog = true }
             )
         }
 
@@ -565,6 +572,10 @@ fun PulseForgeScreen(
         onOpenQuickHelp = { showQuickHelp = true },
         onOpenInteractiveWiki = { showInteractiveWiki = true },
         onOpenAboutMfth = { showAboutMfth = true },
-        onOpenPresetLibrary = { showPresetLibrary = true }
+        onOpenPresetLibrary = { showPresetLibrary = true },
+        editingChannelId = editingChannelId,
+        showAddChannelDialog = showAddChannelDialog,
+        onDismissChannelEdit = { editingChannelId = null },
+        onDismissAddChannel = { showAddChannelDialog = false }
     )
 }

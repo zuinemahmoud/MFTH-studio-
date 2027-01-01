@@ -180,4 +180,59 @@ class AudioEngineDspTest {
         assertEquals(AudioCommandQueue.CMD_TRIGGER_NOTE, slot.type)
         assertEquals(64, slot.arg0)
     }
+
+    @Test
+    fun `drum pitchSemitones and decayScale produce measurably different finite output`() {
+        val sr = 48000f
+        val frames = 16000
+        val pool = DrumVoicePool(maxVoices = 16, sampleRate = sr)
+
+        val bufLow = FloatArray(frames * 2)
+        pool.trigger(DrumType.KICK.ordinal, 0.9f, 0.9f, 0f, pitchSemitones = -12f, decayScale = 0.45f)
+        pool.renderAdditive(bufLow, 0, frames, null, 0)
+
+        pool.resetAll()
+        val bufHigh = FloatArray(frames * 2)
+        pool.trigger(DrumType.KICK.ordinal, 0.9f, 0.9f, 0f, pitchSemitones = 12f, decayScale = 2.0f)
+        pool.renderAdditive(bufHigh, 0, frames, null, 0)
+
+        var diffEnergy = 0.0
+        var tailLow = 0.0
+        var tailHigh = 0.0
+        for (i in 0 until frames * 2 step 2) {
+            assertTrue(bufLow[i].isFinite() && bufHigh[i].isFinite())
+            val d = (bufHigh[i] - bufLow[i]).toDouble()
+            diffEnergy += d * d
+            if (i >= 10000 * 2) {
+                tailLow += (bufLow[i] * bufLow[i]).toDouble()
+                tailHigh += (bufHigh[i] * bufHigh[i]).toDouble()
+            }
+        }
+        assertTrue("Pitch tuning must change drum waveform (diffEnergy=$diffEnergy)", diffEnergy > 1.0)
+        assertTrue("Longer decayScale must sustain more tail energy (high=$tailHigh, low=$tailLow)", tailHigh > tailLow * 1.5)
+    }
+
+    @Test
+    fun `poly synth osc3 sub-oscillator renders finite and modifies waveform`() {
+        val pool = PolySynthVoicePool(maxVoices = 8, sampleRate = 48000f)
+        val pSine = SynthParams(osc1Wave = "sine", osc2Wave = "sine", osc3Wave = "sine", cutoffHz = 12000f, sustain = 0.9f)
+        val pSaw = SynthParams(osc1Wave = "sine", osc2Wave = "sine", osc3Wave = "saw", cutoffHz = 12000f, sustain = 0.9f)
+
+        val bufA = FloatArray(4096 * 2)
+        pool.noteOn(60, 0.9f, 1.0f, 0f, pSine)
+        pool.renderAdditive(bufA, 0, 4096, pSine)
+
+        pool.resetAll()
+        val bufB = FloatArray(4096 * 2)
+        pool.noteOn(60, 0.9f, 1.0f, 0f, pSaw)
+        pool.renderAdditive(bufB, 0, 4096, pSaw)
+
+        var diff = 0.0
+        for (i in 0 until bufA.size step 2) {
+            assertTrue(bufA[i].isFinite() && bufB[i].isFinite())
+            val d = (bufA[i] - bufB[i]).toDouble()
+            diff += d * d
+        }
+        assertTrue("osc3Wave change must measurably alter synth output (diff=$diff)", diff > 0.5)
+    }
 }

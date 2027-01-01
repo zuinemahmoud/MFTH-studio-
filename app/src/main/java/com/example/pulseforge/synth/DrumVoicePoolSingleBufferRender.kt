@@ -55,7 +55,7 @@ internal fun DrumVoicePool.renderAdditiveSingleBuffer(
 
             when (type) {
                 typeKick -> {
-                    val freq = 44f + 138f * pEnv * pEnv
+                    val freq = (44f + 138f * pEnv * pEnv) * pScale
                     p1 += twoPi * freq * invSr
                     if (p1 > twoPi) p1 -= twoPi
                     val body = sin(p1) * env
@@ -67,8 +67,8 @@ internal fun DrumVoicePool.renderAdditiveSingleBuffer(
                     pEnv *= pDec; env *= dec1; env2 *= dec2; cEnv *= cDec
                 }
                 typeSnare -> {
-                    val freqA = 184f + 62f * pEnv
-                    val freqB = 332f + 95f * pEnv
+                    val freqA = (184f + 62f * pEnv) * pScale
+                    val freqB = (332f + 95f * pEnv) * pScale
                     p1 += twoPi * freqA * invSr; p2 += twoPi * freqB * invSr
                     if (p1 > twoPi) p1 -= twoPi; if (p2 > twoPi) p2 -= twoPi
                     val body = (sin(p1) * 0.65f + sin(p2) * 0.35f) * env
@@ -103,12 +103,13 @@ internal fun DrumVoicePool.renderAdditiveSingleBuffer(
                     if (bStg >= 3) env2 *= dec2
                 }
                 typeClosedHat, typeOpenHat -> {
-                    p1 += hatFreq1 * invSr; if (p1 >= 1f) p1 -= 1f
-                    p2 += hatFreq2 * invSr; if (p2 >= 1f) p2 -= 1f
-                    p3 += hatFreq3 * invSr; if (p3 >= 1f) p3 -= 1f
-                    p4 += hatFreq4 * invSr; if (p4 >= 1f) p4 -= 1f
-                    p5 += hatFreq5 * invSr; if (p5 >= 1f) p5 -= 1f
-                    p6 += hatFreq6 * invSr; if (p6 >= 1f) p6 -= 1f
+                    val invSrP = invSr * pScale
+                    p1 += hatFreq1 * invSrP; if (p1 >= 1f) p1 -= 1f
+                    p2 += hatFreq2 * invSrP; if (p2 >= 1f) p2 -= 1f
+                    p3 += hatFreq3 * invSrP; if (p3 >= 1f) p3 -= 1f
+                    p4 += hatFreq4 * invSrP; if (p4 >= 1f) p4 -= 1f
+                    p5 += hatFreq5 * invSrP; if (p5 >= 1f) p5 -= 1f
+                    p6 += hatFreq6 * invSrP; if (p6 >= 1f) p6 -= 1f
                     var osc = 0f
                     osc += if (p1 < 0.5f) 1f else -1f
                     osc += if (p2 < 0.5f) 1f else -1f
@@ -129,7 +130,7 @@ internal fun DrumVoicePool.renderAdditiveSingleBuffer(
                     env *= dec1
                 }
                 typeRim -> {
-                    p1 += twoPi * 485f * invSr; p2 += twoPi * 1690f * invSr
+                    p1 += twoPi * (485f * pScale) * invSr; p2 += twoPi * (1690f * pScale) * invSr
                     if (p1 > twoPi) p1 -= twoPi; if (p2 > twoPi) p2 -= twoPi
                     val wood = (sin(p1) * 0.62f + sin(p2) * 0.48f) * env
                     sL = FastDspMath.nextSeed(sL)

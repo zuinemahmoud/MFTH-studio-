@@ -124,13 +124,13 @@ fun MfthSplashOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Filled.GraphicEq,
-                        contentDescription = "MFTH Studio PulseForge",
+                        contentDescription = "Drums Forge",
                         tint = palette.primary,
                         modifier = Modifier.size(38.dp)
                     )
                 }
                 Text(
-                    text = "MFTH STUDIO",
+                    text = "STUDIO AUDIO",
                     style = MaterialTheme.typography.labelMedium.copy(
                         color = palette.secondary,
                         letterSpacing = 3.sp,
@@ -138,7 +138,7 @@ fun MfthSplashOverlay(
                     )
                 )
                 Text(
-                    text = "PulseForge",
+                    text = "Drums Forge",
                     style = MaterialTheme.typography.headlineMedium.copy(
                         color = palette.textPrimary,
                         fontWeight = FontWeight.ExtraBold
@@ -190,7 +190,7 @@ fun FirstLaunchTutorialDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Bienvenue dans PulseForge · MFTH Studio",
+                        text = "Bienvenue dans Drums Forge",
                         style = MaterialTheme.typography.titleMedium.copy(
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold
@@ -201,10 +201,10 @@ fun FirstLaunchTutorialDialog(
                         style = MaterialTheme.typography.bodySmall.copy(color = palette.secondary)
                     )
                     listOf(
-                        "1. Composer (Rack & Partition)" to "Appui court pour poser un pas, appui long pour vélocité/probabilité.",
+                        "1. Composer (Rack, Synthé & Partition)" to "Appui court pour poser un pas, appui long pour vélocité/probabilité, onglet Synthé pour sculpter le son.",
                         "2. Bouton IA flottant (en bas à droite)" to "Menu Intelligent adaptatif : prompts contextuels, thèmes (11 styles), audio Stable/Bluetooth et raccourcis.",
                         "3. IA Mode A (API) & Mode B (Local)" to "Utilisez vos clés chiffrées ou détectez un modèle local sur le téléphone sans coupure.",
-                        "4. Profil portable & Wiki IA" to "Sauvegardez vos préférences en un fichier JSON depuis le menu « À propos MFTH »."
+                        "4. Profil portable & Wiki IA" to "Sauvegardez vos préférences en un fichier JSON depuis le menu « À propos Drums Forge »."
                     ).forEach { (head, body) ->
                         Column(
                             modifier = Modifier
@@ -267,7 +267,7 @@ fun AboutMfthDialog(
                     out.write(onBuildPortableProfileJson().toByteArray(Charsets.UTF_8))
                 }
             }.onSuccess {
-                statusMsg = "Profil portable MFTH exporté avec succès."
+                statusMsg = "Profil portable Drums Forge exporté avec succès."
             }.onFailure { err ->
                 statusMsg = "Export refusé : ${err.message}"
             }
@@ -328,14 +328,14 @@ fun AboutMfthDialog(
                             Icon(Icons.Filled.Info, contentDescription = null, tint = palette.primary)
                             Column {
                                 Text(
-                                    text = "À propos · MFTH Studio",
+                                    text = "À propos · Drums Forge",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         color = palette.textPrimary,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
                                 Text(
-                                    text = "PulseForge v1.0 · Audio temps réel & IA hybride",
+                                    text = "Drums Forge v1.0 · Audio temps réel & IA hybride",
                                     style = MaterialTheme.typography.labelSmall.copy(color = palette.secondary)
                                 )
                             }
@@ -419,7 +419,7 @@ fun AboutMfthDialog(
                         )
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(
-                                onClick = { exportLauncher.launch("pulseforge_mfth_profile.json") },
+                                onClick = { exportLauncher.launch("drums_forge_profile.json") },
                                 modifier = Modifier.weight(1f).height(48.dp)
                             ) {
                                 Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.primary)
@@ -436,7 +436,7 @@ fun AboutMfthDialog(
                             }
                             OutlinedButton(
                                 onClick = {
-                                    copyToClipboard(context, "Profil PulseForge", onBuildPortableProfileJson())
+                                    copyToClipboard(context, "Profil Drums Forge", onBuildPortableProfileJson())
                                     statusMsg = "Profil JSON copié dans le presse-papier."
                                 },
                                 modifier = Modifier.height(48.dp)
@@ -470,7 +470,7 @@ fun AboutMfthDialog(
                             }
                             Row {
                                 TextButton(onClick = {
-                                    copyToClipboard(context, "Journal MFTH", ErrorJournal.exportReport("1.0"))
+                                    copyToClipboard(context, "Journal Drums Forge", ErrorJournal.exportReport("1.0"))
                                     statusMsg = "Journal copié dans le presse-papier."
                                 }) {
                                     Text("Copier", color = palette.primary)
@@ -512,12 +512,12 @@ fun AboutMfthDialog(
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("Journal des nouveautés MFTH Studio", style = MaterialTheme.typography.labelMedium.copy(color = palette.primary, fontWeight = FontWeight.Bold))
+                        Text("Journal des nouveautés Drums Forge", style = MaterialTheme.typography.labelMedium.copy(color = palette.primary, fontWeight = FontWeight.Bold))
                         Text(
-                            text = "• AudioFocus + veille DSP silencieuse zéro décrochage & alerte charge CPU élevée.\n" +
-                                "• Actions rapides enrichies (Hats OFF, Swing +, Mix Neutre, IA Dub/Funk/DnB), ordre ↑/↓ conservé dans le profil portable.\n" +
-                                "• Bibliothèque de 10 presets intégrés, recherche sans accents, export JSON individuel & global avec validation des bornes.\n" +
-                                "• Suggestions IA enrichies (vélocités plates, presets, Auto/Live, Mode A/B/offline) avec compteur.",
+                            text = "• Nouvel onglet Synthé visuel (3 oscillateurs, courbe filtre & ADSR, clavier) et édition par canal.\n" +
+                                "• Accordage (±12 dt), decay temps réel des percussions et ajout/suppression de canaux Undo/Redo.\n" +
+                                "• AudioFocus + veille DSP silencieuse zéro décrochage & alerte charge CPU élevée.\n" +
+                                "• Bibliothèque enrichie, suggestions IA contextuelles et export WAV/MIDI/MusicXML.",
                             style = MaterialTheme.typography.bodySmall.copy(color = palette.textSecondary, fontSize = 11.sp)
                         )
                     }

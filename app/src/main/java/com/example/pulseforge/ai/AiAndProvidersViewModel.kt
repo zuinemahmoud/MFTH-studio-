@@ -81,7 +81,7 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
                 id = "welcome",
                 fromUser = false,
                 text = "Décrivez ce que vous voulez composer (ex: « fais un beat raï à 100 BPM avec une basse qui répond »). L'IA reçoit uniquement du JSON, jamais d'audio.",
-                sourceBadge = "PulseForge IA"
+                sourceBadge = "Drums Forge IA"
             )
         )
     )
@@ -437,7 +437,7 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
                 id = "welcome_${System.currentTimeMillis()}",
                 fromUser = false,
                 text = "Conversation réinitialisée. Décrivez votre prochain beat (raï, gnawa, reggaeton, techno, trap, boom bap, synthwave…).",
-                sourceBadge = "PulseForge IA"
+                sourceBadge = "Drums Forge IA"
             )
         )
     }
@@ -502,9 +502,9 @@ class AiAndProvidersViewModel(application: Application) : AndroidViewModel(appli
         val clean = question.trim()
         if (clean.isEmpty()) return
         viewModelScope.launch {
-            val system = "Tu es l'assistant pédagogique intégré de PulseForge (MFTH Studio). " +
+            val system = "Tu es l'assistant pédagogique intégré de Drums Forge. " +
                 "Réponds en français simple, clair et concis (3 à 6 phrases maximum) sur le fonctionnement de l'application DAW mobile " +
-                "(Rack, Mixeur, Samples, Auto, Live, Partition, Mastering, IA Mode A/B, Export, Menu Intelligent)."
+                "(Rack, Synthé, Mixeur, Samples, Auto, Live, Partition, Mastering, IA Mode A/B, Export, Menu Intelligent)."
             val res = orchestrator.executeRawCompletionWithFallback(
                 systemPrompt = system,
                 userPrompt = clean,

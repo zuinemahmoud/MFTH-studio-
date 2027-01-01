@@ -106,7 +106,7 @@ object ProjectExporter {
         return WavMetadata(
             title = title,
             artist = metadata.artist,
-            software = "PulseForge MFTH Studio",
+            software = "Drums Forge",
             comment = "$bpmText$swingText"
         )
     }
@@ -121,7 +121,7 @@ object ProjectExporter {
     ): String {
         val isSong = renderSong && project.songArrangement.isNotEmpty()
         val obj = buildJsonObject {
-            put("app", "PulseForge (MFTH Studio)")
+            put("app", "Drums Forge")
             put("appVersion", appVersion)
             put("projectName", project.name)
             put("artist", metadata.artist.trim())

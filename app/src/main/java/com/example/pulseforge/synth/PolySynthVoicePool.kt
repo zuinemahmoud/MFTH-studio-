@@ -202,7 +202,18 @@ class PolySynthVoicePool(
                     else -> (if (p2 < 0.5f) 1f else -1f) + PolyBlep.polyBlep(p2, dt) - PolyBlep.polyBlep((p2 + 0.5f) % 1f, dt)
                 }
 
-                val rawMix = (osc1 * 0.6f + osc2 * 0.4f)
+                // Oscillator 3 (sub-octave harmonic layer)
+                val dt3 = dt * 0.5f
+                p3 += dt3
+                if (p3 >= 1f) p3 -= 1f
+                val osc3 = when (params.osc3Wave.lowercase()) {
+                    "triangle" -> if (p3 < 0.5f) -1f + 4f * p3 else 3f - 4f * p3
+                    "saw" -> 2f * p3 - 1f - PolyBlep.polyBlep(p3, dt3)
+                    "square" -> (if (p3 < 0.5f) 1f else -1f) + PolyBlep.polyBlep(p3, dt3) - PolyBlep.polyBlep((p3 + 0.5f) % 1f, dt3)
+                    else -> sin(twoPi * p3)
+                }
+
+                val rawMix = (osc1 * 0.48f + osc2 * 0.30f + osc3 * 0.22f)
 
                 // SVF Lowpass Filter
                 val lowTmp = low + f * band

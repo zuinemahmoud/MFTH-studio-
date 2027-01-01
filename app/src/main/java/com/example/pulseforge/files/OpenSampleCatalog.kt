@@ -219,7 +219,7 @@ object RemoteSampleDownloader {
         val uri = validateUrl(rawUrl).getOrThrow()
         val request = Request.Builder()
             .url(uri.toString())
-            .header("User-Agent", "PulseForgeStudio/1.0 (Android)")
+            .header("User-Agent", "DrumsForgeStudio/1.0 (Android)")
             .build()
 
         val tempDir = File(context.cacheDir, "remote_samples").apply { mkdirs() }

@@ -68,6 +68,9 @@ fun RackScreen(
     currentStepProvider: () -> Int = { currentStep },
     isPlayingProvider: () -> Boolean = { isPlaying },
     onOpenContextualActions: () -> Unit = {},
+    onEditChannel: (ChannelData) -> Unit = {},
+    onAddChannel: () -> Unit = {},
+    onOpenSynth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -87,7 +90,7 @@ fun RackScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isPortrait = maxWidth < 600.dp
         val isShortLandscape = maxHeight < 320.dp
-        val stripWidth = if (isPortrait) 152.dp else 206.dp
+        val stripWidth = if (isPortrait) 152.dp else 254.dp
         val cellHeight = if (isShortLandscape) 44.dp else STEP_CELL_HEIGHT
 
         Column(modifier = Modifier.fillMaxSize()) {
@@ -118,7 +121,9 @@ fun RackScreen(
                 onSwingChange = onSwingChange,
                 onMasterVolumeChange = onMasterVolumeChange,
                 onClearPattern = onClearPattern,
-                onOpenContextualActions = onOpenContextualActions
+                onOpenContextualActions = onOpenContextualActions,
+                onAddChannel = onAddChannel,
+                onOpenSynth = onOpenSynth
             )
 
             Row(
@@ -200,7 +205,8 @@ fun RackScreen(
                         onBeginSliderEdit = onBeginSliderEdit,
                         onVolumeChange = { onVolumeChange(channel.id, it) },
                         onToggleStep = { idx -> onToggleStep(channel.id, idx) },
-                        onLongPressStep = { idx, stepData -> onLongPressStep(channel, idx, stepData) }
+                        onLongPressStep = { idx, stepData -> onLongPressStep(channel, idx, stepData) },
+                        onEditChannel = { onEditChannel(channel) }
                     )
                 }
             }

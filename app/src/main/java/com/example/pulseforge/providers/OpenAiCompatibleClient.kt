@@ -175,7 +175,7 @@ class OpenAiCompatibleClient(
             }
             if (provider.discoveryType == "openrouter") {
                 reqBuilder.header("HTTP-Referer", "https://pulseforge.local")
-                reqBuilder.header("X-Title", "PulseForge")
+                reqBuilder.header("X-Title", "Drums Forge")
             }
 
             val call: Call = httpClient.newCall(reqBuilder.build())

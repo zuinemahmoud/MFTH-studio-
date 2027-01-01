@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,6 +21,7 @@ import com.example.pulseforge.model.StepData
 
 internal enum class PulseTab(val label: String, val icon: ImageVector, val tag: String) {
     RACK("Rack", Icons.Filled.GridView, "tab_rack"),
+    SYNTH("Synthé", Icons.Filled.Piano, "tab_synth"),
     MIXER("Mixeur", Icons.Filled.Tune, "tab_mixer"),
     SAMPLES("Samples", Icons.Filled.AudioFile, "tab_samples"),
     AUTO("Auto", Icons.Filled.Timeline, "tab_auto"),
@@ -32,6 +34,7 @@ internal enum class PulseTab(val label: String, val icon: ImageVector, val tag: 
     val id: String
         get() = when (this) {
             RACK -> "rack"
+            SYNTH -> "synth"
             MIXER -> "mixer"
             SAMPLES -> "samples"
             AUTO -> "auto"
@@ -45,6 +48,7 @@ internal enum class PulseTab(val label: String, val icon: ImageVector, val tag: 
     companion object {
         fun fromId(tabId: String): PulseTab = when (tabId) {
             "rack" -> RACK
+            "synth" -> SYNTH
             "mixer" -> MIXER
             "samples" -> SAMPLES
             "auto" -> AUTO
@@ -100,8 +104,26 @@ internal fun buildContextualActionsForTab(
         ContextualActionItem("rack_clear_hats", "Couper charlestons", "Désactive instantanément Closed/Open Hat (1 Undo)") {
             onTriggerQuickActionId("clear_hats")
         },
+        ContextualActionItem("rack_to_synth", "Ouvrir le Synthé", "Sculpter oscillateurs, ADSR, filtre & batterie", accentSecondary = true) {
+            onNavigateTab(PulseTab.SYNTH)
+        },
         ContextualActionItem("rack_to_score", "Ouvrir la Partition", "Éditer les notes et accords du pattern actif") {
             onNavigateTab(PulseTab.SCORE)
+        }
+    )
+
+    PulseTab.SYNTH -> listOf(
+        ContextualActionItem("synth_ai_sound", "Concevoir un son IA", "Génère un preset synthé lead brillant", accentSecondary = true) {
+            onTriggerQuickActionId("ai_sound")
+        },
+        ContextualActionItem("synth_to_rack", "Retour au Rack", "Programmer les pas et écouter le groove") {
+            onNavigateTab(PulseTab.RACK)
+        },
+        ContextualActionItem("synth_to_score", "Ouvrir la Partition", "Composer la mélodie du synthé actif") {
+            onNavigateTab(PulseTab.SCORE)
+        },
+        ContextualActionItem("synth_to_mixer", "Régler dans Mixeur", "Dosage EQ, compression et effets d'envoi") {
+            onNavigateTab(PulseTab.MIXER)
         }
     )
 
@@ -176,6 +198,9 @@ internal fun buildContextualActionsForTab(
         },
         ContextualActionItem("score_strum", "Effet Strum", "Décale légèrement les accords façon guitare", accentSecondary = true) {
             onTriggerQuickActionId("strum")
+        },
+        ContextualActionItem("score_to_synth", "Régler le Synthé", "Modifier oscillateurs, filtre SVF et ADSR", accentSecondary = true) {
+            onNavigateTab(PulseTab.SYNTH)
         },
         ContextualActionItem("score_to_mixer", "Mixeur du synthé", "Dosage EQ, réverb et délai des pistes mélodiques") {
             onNavigateTab(PulseTab.MIXER)

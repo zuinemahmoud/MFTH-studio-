@@ -424,7 +424,7 @@ internal fun ColumnScope.FloatingSmartMenuStudioControlsSection(
         SmartToolChip("Wiki IA", Icons.Filled.MenuBook, palette.secondary) {
             onDismiss(); onOpenWiki()
         }
-        SmartToolChip("À propos MFTH", Icons.Filled.Info, palette.primary) {
+        SmartToolChip("À propos", Icons.Filled.Info, palette.primary) {
             onDismiss(); onOpenAbout()
         }
         SmartToolChip(

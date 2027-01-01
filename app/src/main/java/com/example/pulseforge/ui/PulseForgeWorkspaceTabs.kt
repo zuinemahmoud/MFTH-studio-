@@ -43,6 +43,7 @@ import com.example.pulseforge.commands.CompositeCommand
 import com.example.pulseforge.commands.SetChannelMutedExplicitCommand
 import com.example.pulseforge.files.SamplesViewModel
 import com.example.pulseforge.mastering.MasteringViewModel
+import com.example.pulseforge.model.ChannelData
 import com.example.pulseforge.model.NoteEvent
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.providers.AiRoutingMode
@@ -59,6 +60,7 @@ import com.example.pulseforge.ui.mastering.MasteringScreen
 import com.example.pulseforge.ui.mixer.MixerScreen
 import com.example.pulseforge.ui.samples.SamplesScreen
 import com.example.pulseforge.ui.score.ScoreScreen
+import com.example.pulseforge.ui.synth.SynthStudioScreen
 import com.example.ui.theme.LocalStudioPalette
 
 @Composable
@@ -260,7 +262,11 @@ internal fun ColumnScope.PulseWorkspaceTabsBody(
     onOpenExport: () -> Unit,
     onOpenMidi: () -> Unit,
     onOpenWiki: () -> Unit,
-    onShowPhaseNotice: (String, String, Boolean) -> Unit
+    onShowPhaseNotice: (String, String, Boolean) -> Unit,
+    selectedSynthChannelId: String? = null,
+    onSelectSynthChannel: (String) -> Unit = {},
+    onEditChannel: (ChannelData) -> Unit = {},
+    onAddChannel: () -> Unit = {}
 ) {
     when (activeTab) {
         PulseTab.RACK -> {
@@ -300,9 +306,31 @@ internal fun ColumnScope.PulseWorkspaceTabsBody(
                 currentStepProvider = { telemetry.currentStep },
                 isPlayingProvider = { telemetry.isPlaying },
                 onOpenContextualActions = onOpenContextualActions,
+                onEditChannel = onEditChannel,
+                onAddChannel = onAddChannel,
+                onOpenSynth = { onSelectTab(PulseTab.SYNTH) },
                 modifier = Modifier.weight(1f)
             )
         }
+
+        PulseTab.SYNTH -> SynthStudioScreen(
+            channels = project.channels,
+            selectedChannelId = selectedSynthChannelId,
+            onSelectChannel = onSelectSynthChannel,
+            onAddChannelClick = onAddChannel,
+            onDeleteChannel = viewModel::deleteChannel,
+            onUpdateSynth = { id, sp -> viewModel.updateChannelInstrument(id, synthParams = sp) },
+            onUpdateDrumType = { id, dt -> viewModel.updateChannelInstrument(id, drumType = dt, recordUndo = true) },
+            onUpdatePitch = { id, p -> viewModel.updateChannelInstrument(id, pitchSemitones = p) },
+            onUpdateDecay = { id, d -> viewModel.updateChannelInstrument(id, decayScale = d) },
+            onUpdateVolume = { id, v -> viewModel.setChannelVolume(id, v) },
+            onUpdatePan = { id, p -> viewModel.setChannelPan(id, p) },
+            onResetDrumTuning = { id -> viewModel.updateChannelInstrument(id, pitchSemitones = 0f, decayScale = 1f, recordUndo = true) },
+            onBeginEdit = viewModel::beginSliderEdit,
+            onAuditionChannel = { viewModel.auditionChannel(it) },
+            onAuditionNote = { chId, midi -> viewModel.auditionNote(midi, chId) },
+            modifier = Modifier.weight(1f)
+        )
 
         PulseTab.MIXER -> MixerScreen(
             project = project,
@@ -430,6 +458,15 @@ internal fun ColumnScope.PulseWorkspaceTabsBody(
             onRedo = viewModel::redo,
             onApplyBpm = { viewModel.setBpm(it) },
             onAuditionNote = { midi, chId -> viewModel.auditionNote(midi, chId) },
+            onEditSynthChannel = { chId ->
+                val target = project.channels.firstOrNull { it.id == chId }
+                if (target != null) {
+                    onEditChannel(target)
+                } else {
+                    onSelectSynthChannel(chId)
+                    onSelectTab(PulseTab.SYNTH)
+                }
+            },
             modifier = Modifier.weight(1f)
         )
 

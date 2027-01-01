@@ -18,6 +18,8 @@ import com.example.pulseforge.sequencer.StressTestState
 import com.example.pulseforge.ui.ai.CustomizeQuickActionsDialog
 import com.example.pulseforge.ui.export.ExportDialog
 import com.example.pulseforge.ui.export.MidiControllerDialog
+import com.example.pulseforge.ui.synth.AddChannelDialog
+import com.example.pulseforge.ui.synth.ChannelInstrumentSheetDialog
 import com.example.ui.theme.StudioThemePreset
 
 @Composable
@@ -85,7 +87,11 @@ internal fun PulseForgeDialogsHost(
     onOpenQuickHelp: () -> Unit,
     onOpenInteractiveWiki: () -> Unit,
     onOpenAboutMfth: () -> Unit,
-    onOpenPresetLibrary: () -> Unit
+    onOpenPresetLibrary: () -> Unit,
+    editingChannelId: String? = null,
+    showAddChannelDialog: Boolean = false,
+    onDismissChannelEdit: () -> Unit = {},
+    onDismissAddChannel: () -> Unit = {}
 ) {
     editingStep?.let { target ->
         StepEditorDialog(
@@ -97,6 +103,38 @@ internal fun PulseForgeDialogsHost(
             onSave = { active, vel, prob ->
                 viewModel.setStepDetails(target.channel.id, target.stepIndex, active, vel, prob)
             }
+        )
+    }
+
+    editingChannelId?.let { chId ->
+        project.channels.firstOrNull { it.id == chId }?.let { ch ->
+            ChannelInstrumentSheetDialog(
+                channel = ch,
+                canDelete = project.channels.size > 1,
+                onRename = { viewModel.updateChannelInstrument(ch.id, name = it) },
+                onUpdateSynth = { viewModel.updateChannelInstrument(ch.id, synthParams = it) },
+                onUpdateDrumType = { viewModel.updateChannelInstrument(ch.id, drumType = it, recordUndo = true) },
+                onUpdatePitch = { viewModel.updateChannelInstrument(ch.id, pitchSemitones = it) },
+                onUpdateDecay = { viewModel.updateChannelInstrument(ch.id, decayScale = it) },
+                onUpdateVolume = { viewModel.setChannelVolume(ch.id, it) },
+                onUpdatePan = { viewModel.setChannelPan(ch.id, it) },
+                onResetDrumTuning = { viewModel.updateChannelInstrument(ch.id, pitchSemitones = 0f, decayScale = 1f, recordUndo = true) },
+                onDelete = { viewModel.deleteChannel(ch.id) },
+                onBeginEdit = viewModel::beginSliderEdit,
+                onAuditionChannel = { viewModel.auditionChannel(ch) },
+                onAuditionNote = { midi -> viewModel.auditionNote(midi, ch.id) },
+                onDismiss = onDismissChannelEdit
+            )
+        }
+    }
+
+    if (showAddChannelDialog) {
+        AddChannelDialog(
+            onCreate = { name, kind, drumType, colorHex, sp ->
+                viewModel.addChannel(name, kind, drumType, colorHex, sp)
+                onShowQuickFeedback("Canal « $name » ajouté", true)
+            },
+            onDismiss = onDismissAddChannel
         )
     }
 

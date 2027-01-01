@@ -49,6 +49,8 @@ class PatternSnapshot(
     val channelVolumes: FloatArray,
     val channelPans: FloatArray,
     val channelMutedEffective: BooleanArray,
+    val channelPitchSemitones: FloatArray = EMPTY_FLOAT,
+    val channelDecayScale: FloatArray = EMPTY_FLOAT,
     val stepActive: BooleanArray,
     val stepVelocity: FloatArray,
     val stepProbability: FloatArray,
@@ -104,6 +106,8 @@ class PatternSnapshot(
             val vols = FloatArray(chCount)
             val pans = FloatArray(chCount)
             val mutedEff = BooleanArray(chCount)
+            val pitchSt = FloatArray(chCount)
+            val decaySc = FloatArray(chCount) { 1.0f }
 
             val flatSize = chCount * PulseForgeProject.MAX_STEPS
             val active = BooleanArray(flatSize)
@@ -141,6 +145,8 @@ class PatternSnapshot(
                 vols[c] = ch.volume
                 pans[c] = ch.pan
                 mutedEff[c] = ch.muted || (anySolo && !ch.solo)
+                pitchSt[c] = ch.pitchSemitones.coerceIn(-12f, 12f)
+                decaySc[c] = ch.decayScale.coerceIn(0.35f, 2.5f)
 
                 val steps = pattern.channelSteps[ch.id]
                 val base = c * PulseForgeProject.MAX_STEPS
@@ -289,6 +295,8 @@ class PatternSnapshot(
                 channelVolumes = vols,
                 channelPans = pans,
                 channelMutedEffective = mutedEff,
+                channelPitchSemitones = pitchSt,
+                channelDecayScale = decaySc,
                 stepActive = active,
                 stepVelocity = vel,
                 stepProbability = prob,

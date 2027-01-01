@@ -151,7 +151,7 @@ object AiSystemPromptPresets {
     val builtIn: List<AiSystemPromptPreset> = listOf(
         AiSystemPromptPreset(
             id = "composer",
-            label = "Compositeur PulseForge",
+            label = "Compositeur Drums Forge",
             extraGuidance = "Privilégie des grooves dansants, des lignes de basse claires et des contrastes dynamiques."
         ),
         AiSystemPromptPreset(

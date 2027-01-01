@@ -85,6 +85,7 @@ fun ScoreScreen(
     onRedo: () -> Unit = {},
     onApplyBpm: (Float) -> Unit = {},
     onAuditionNote: (midiNote: Int, channelId: String) -> Unit = { _, _ -> },
+    onEditSynthChannel: (channelId: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalStudioPalette.current
@@ -216,6 +217,20 @@ fun ScoreScreen(
                         )
                     )
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable { onEditSynthChannel(selectedChannelId) }
+                    .testTag("score_edit_synth_button")
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.primary.copy(alpha = 0.16f))
+                    .border(1.dp, palette.primary, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Synthé", style = MaterialTheme.typography.labelSmall.copy(color = palette.primary, fontWeight = FontWeight.Bold))
             }
 
             // Duration pills

@@ -15,7 +15,7 @@ import java.nio.ByteOrder
 data class WavMetadata(
     val title: String = "",
     val artist: String = "",
-    val software: String = "PulseForge MFTH Studio",
+    val software: String = "Drums Forge",
     val comment: String = ""
 ) {
     fun hasAnyContent(): Boolean =

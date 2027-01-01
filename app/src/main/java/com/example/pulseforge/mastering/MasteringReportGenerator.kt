@@ -129,7 +129,7 @@ object MasteringReportGenerator {
         }
 
         var y = 44f
-        c.drawText("PulseForge — Rapport de Mastering", 36f, y, titlePaint)
+        c.drawText("Drums Forge — Rapport de Mastering", 36f, y, titlePaint)
         y += 18f
         val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(Date())
         c.drawText("Source : ${before.sourceName}  |  Cible : ${target.name} (${fmt1(target.integratedLufs)} LUFS / ${fmt1(target.maxTruePeakDbTp)} dBTP)  |  $dateStr", 36f, y, bodyPaint)

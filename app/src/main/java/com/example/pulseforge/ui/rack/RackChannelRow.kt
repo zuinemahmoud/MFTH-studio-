@@ -5,7 +5,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -54,6 +60,7 @@ import com.example.pulseforge.model.StepData
 import com.example.ui.theme.LocalStudioPalette
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChannelRackRow(
     channel: ChannelData,
@@ -75,7 +82,8 @@ internal fun ChannelRackRow(
     onBeginSliderEdit: () -> Unit,
     onVolumeChange: (Float) -> Unit,
     onToggleStep: (Int) -> Unit,
-    onLongPressStep: (Int, StepData) -> Unit
+    onLongPressStep: (Int, StepData) -> Unit,
+    onEditChannel: () -> Unit = {}
 ) {
     val palette = LocalStudioPalette.current
     val accentColor = Color(channel.colorHex)
@@ -122,11 +130,17 @@ internal fun ChannelRackRow(
                         if (effectiveMuted) palette.borderSubtle else accentColor.copy(alpha = 0.45f),
                         RoundedCornerShape(8.dp)
                     )
-                    .clickable {
-                        padFlash++
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onAudition()
-                    }
+                    .combinedClickable(
+                        onClick = {
+                            padFlash++
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onAudition()
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onEditChannel()
+                        }
+                    )
                     .padding(horizontal = 5.dp)
                     .testTag("audition_${channel.id}"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -174,6 +188,20 @@ internal fun ChannelRackRow(
                             )
                         )
                     }
+                }
+            }
+
+            if (showInlineVolume) {
+                IconButton(
+                    onClick = onEditChannel,
+                    modifier = Modifier.testTag("edit_channel_${channel.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Tune,
+                        contentDescription = "Régler ${channel.name}",
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 

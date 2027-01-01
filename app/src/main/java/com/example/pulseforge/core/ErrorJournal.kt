@@ -97,7 +97,7 @@ object ErrorJournal {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
         val snap = snapshot()
         return buildString {
-            appendLine("=== MFTH Studio · PulseForge Journal v$appVersion ===")
+            appendLine("=== Drums Forge Journal v$appVersion ===")
             appendLine("Entrées (${snap.size}) :")
             if (snap.isEmpty()) {
                 appendLine("(aucune anomalie enregistrée)")

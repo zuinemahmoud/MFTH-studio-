@@ -104,6 +104,7 @@ fun QuickAccessHubDialog(
     val localActions = QuickActionsRegistry.allActions.filter { it.kind == QuickActionKind.LOCAL }
     val navTargets = listOf(
         QuickNavTarget("rack", "Rack", Icons.Filled.GridView),
+        QuickNavTarget("synth", "Synthé", Icons.Filled.Piano),
         QuickNavTarget("mixer", "Mixeur", Icons.Filled.Tune),
         QuickNavTarget("samples", "Samples ($samplesCount)", Icons.Filled.AudioFile),
         QuickNavTarget("auto", "Auto", Icons.Filled.Timeline),
@@ -478,7 +479,7 @@ fun QuickAccessHubDialog(
                     ) {
                         Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.primary)
                         Spacer(Modifier.width(4.dp))
-                        Text("À propos MFTH", color = palette.primary, fontSize = 12.sp)
+                        Text("À propos", color = palette.primary, fontSize = 12.sp)
                     }
                 }
 

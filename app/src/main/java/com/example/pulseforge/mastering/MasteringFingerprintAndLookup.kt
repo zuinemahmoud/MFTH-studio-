@@ -37,7 +37,7 @@ object MasteringFingerprintAndLookup {
     const val FRAME_SIZE = 4096
     const val HOP_SIZE = 1365 // 2/3 overlap (4096 / 3 ≈ 1365)
     private const val CHROMA_BANDS = 12
-    private const val USER_AGENT = "PulseForge/1.0 (Android DAW Mastering; https://github.com/pulseforge)"
+    private const val USER_AGENT = "DrumsForge/1.0 (Android DAW Mastering)"
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val http = OkHttpClient.Builder()

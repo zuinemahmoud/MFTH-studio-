@@ -97,7 +97,7 @@ fun QuickHelpDialog(
                                 tint = palette.secondary
                             )
                             Text(
-                                text = "Guide rapide PulseForge",
+                                text = "Guide rapide Drums Forge",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     color = palette.textPrimary,
                                     fontWeight = FontWeight.Bold

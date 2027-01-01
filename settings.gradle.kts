@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "PulseForge"
+rootProject.name = "Drums Forge"
 
 include(":app")
