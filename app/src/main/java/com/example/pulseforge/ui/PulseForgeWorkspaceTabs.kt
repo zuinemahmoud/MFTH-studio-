@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,9 +53,11 @@ import com.example.pulseforge.providers.LocalServerProbeResult
 import com.example.pulseforge.providers.ProviderConfig
 import com.example.pulseforge.providers.ProvidersCatalog
 import com.example.pulseforge.sequencer.SequencerViewModel
+import com.example.pulseforge.model.TrackRole
 import com.example.pulseforge.ui.ai.AiAssistantScreen
 import com.example.pulseforge.ui.ai.ProvidersScreen
 import com.example.pulseforge.ui.ai.QuickActionsStrip
+import com.example.pulseforge.ui.arranger.ArrangerScreen
 import com.example.pulseforge.ui.automation.AutomationScreen
 import com.example.pulseforge.ui.live.LiveScreen
 import com.example.pulseforge.ui.mastering.MasteringScreen
@@ -266,7 +270,9 @@ internal fun ColumnScope.PulseWorkspaceTabsBody(
     selectedSynthChannelId: String? = null,
     onSelectSynthChannel: (String) -> Unit = {},
     onEditChannel: (ChannelData) -> Unit = {},
-    onAddChannel: () -> Unit = {}
+    onAddChannel: () -> Unit = {},
+    recoveryNotice: String? = null,
+    onDismissRecoveryNotice: () -> Unit = {}
 ) {
     when (activeTab) {
         PulseTab.RACK -> {
@@ -309,6 +315,35 @@ internal fun ColumnScope.PulseWorkspaceTabsBody(
                 onEditChannel = onEditChannel,
                 onAddChannel = onAddChannel,
                 onOpenSynth = { onSelectTab(PulseTab.SYNTH) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        PulseTab.ARRANGER -> {
+            val samplesList by samplesViewModel.samples.collectAsStateWithLifecycle()
+            val bpmWarning by viewModel.bpmAudioWarning.collectAsStateWithLifecycle()
+            ArrangerScreen(
+                project = project, telemetry = telemetry, recoveryNotice = recoveryNotice,
+                onDismissRecoveryNotice = onDismissRecoveryNotice, onToggleArrangerScope = viewModel::setArrangerScope,
+                onTogglePlayPause = viewModel::togglePlayPause, onStop = viewModel::stopPlayback,
+                onToggleMetronome = viewModel::toggleMetronome, onSeekToBar = viewModel::seekArrangerToBar,
+                onSetLoop = viewModel::setArrangerLoop,
+                onOpenStudioForRole = { role, channelId ->
+                    if (channelId != null) onSelectSynthChannel(channelId)
+                    onSelectTab(when (role) {
+                        TrackRole.DRUM -> PulseTab.RACK; TrackRole.BASS -> PulseTab.SCORE
+                        TrackRole.SYNTH -> PulseTab.SYNTH; TrackRole.FX -> PulseTab.MIXER
+                        TrackRole.VOCAL, TrackRole.AUDIO -> PulseTab.SAMPLES
+                    })
+                },
+                coordinator = viewModel.arrangerCoordinator,
+                samples = samplesList,
+                bpmAudioWarning = bpmWarning,
+                onDismissBpmAudioWarning = viewModel::dismissBpmAudioWarning,
+                onSendToMasterStudio = {
+                    masteringViewModel.analyzeArrangerSong(project, viewModel.arrangerCoordinator.currentSampleCache())
+                    onSelectTab(PulseTab.MASTERING)
+                },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -360,29 +395,11 @@ internal fun ColumnScope.PulseWorkspaceTabsBody(
             project = project,
             onSendSliceToRack = { slices, sampleName ->
                 val notes = slices.mapIndexed { idx, _ ->
-                    NoteEvent(
-                        midiNote = (36 + idx).coerceIn(0, 127),
-                        startTick = (idx * PulseForgeProject.TICKS_PER_STEP).toLong(),
-                        durationTicks = PulseForgeProject.TICKS_PER_STEP.toLong(),
-                        velocity = 108
-                    )
+                    NoteEvent((36 + idx).coerceIn(0, 127), (idx * PulseForgeProject.TICKS_PER_STEP).toLong(), PulseForgeProject.TICKS_PER_STEP.toLong(), 108)
                 }
                 val chId = "slice_${sampleName.lowercase().replace(Regex("[^a-z0-9]"), "").take(8).ifBlank { "pad" }}"
-                viewModel.execute(
-                    AddNotesBatchCommand(
-                        patternId = project.activePattern.id,
-                        channelId = chId,
-                        notes = notes,
-                        replaceExisting = true,
-                        description = "Importer ${slices.size} tranches de $sampleName"
-                    ),
-                    recordUndo = true
-                )
-                onShowPhaseNotice(
-                    "Tranches envoyées",
-                    "${slices.size} tranches de « $sampleName » ajoutées au pattern actif (canal $chId).",
-                    false
-                )
+                viewModel.execute(AddNotesBatchCommand(project.activePattern.id, chId, notes, replaceExisting = true, description = "Importer tranches de $sampleName"), recordUndo = true)
+                onShowPhaseNotice("Tranches envoyées", "${slices.size} tranches de « $sampleName » ajoutées (canal $chId).", false)
             },
             modifier = Modifier.weight(1f)
         )

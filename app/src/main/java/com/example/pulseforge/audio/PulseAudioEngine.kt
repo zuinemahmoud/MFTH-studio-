@@ -5,6 +5,7 @@ import android.media.AudioTrack
 import android.os.Process
 import com.example.pulseforge.model.DrumType
 import com.example.pulseforge.model.PulseForgeProject
+import com.example.pulseforge.model.SampleBuffer
 import com.example.pulseforge.sequencer.PatternSnapshot
 import com.example.pulseforge.synth.DrumVoicePool
 import java.util.concurrent.atomic.AtomicBoolean
@@ -27,6 +28,7 @@ class PulseAudioEngine(
 ) {
     private val commandQueue = AudioCommandQueue(256)
     private val patternRef = AtomicReference(PatternSnapshot.fromProject(initialProject))
+    private val arrangerBridge = ArrangerAudioBridge(initialProject)
     private val running = AtomicBoolean(false)
     private var audioThread: Thread? = null
 
@@ -171,33 +173,31 @@ class PulseAudioEngine(
     }
 
     fun publishPattern(project: PulseForgeProject) { patternRef.set(PatternSnapshot.fromProject(project)) }
+    fun publishArranger(project: PulseForgeProject, sampleCache: Map<String, SampleBuffer> = emptyMap()) =
+        arrangerBridge.publish(project, sampleCache)
+    fun setArrangerMode(enabled: Boolean) {
+        arrangerBridge.modeActive = enabled
+        commandQueue.enqueue(AudioCommandQueue.CMD_SET_ARRANGER_MODE, a0 = if (enabled) 1 else 0)
+    }
+    fun seekArrangerToTick(tick: Long) {
+        commandQueue.enqueue(AudioCommandQueue.CMD_SEEK_ARRANGER, fa0 = tick.coerceAtLeast(0L).toFloat())
+    }
 
     fun readTelemetry(): AudioTelemetrySnapshot = AudioTrackFactory.buildTelemetrySnapshot(
-        isPlaying = isPlaying,
-        sampleRateHz = sampleRateHz,
-        burstFrames = burstFrames,
-        currentBufferFrames = currentBufferFrames,
-        cpuLoadPercent = cpuLoadPercent,
-        underrunCount = underrunCount,
-        activeVoices = activeVoices,
-        currentStep = currentStep,
-        currentTick = currentTick,
-        peakLeft = peakLeft,
-        peakRight = peakRight,
-        rmsLeft = rmsLeft,
-        rmsRight = rmsRight,
-        telemetryChPeaks = telemetryChPeaks,
-        telemetryChRms = telemetryChRms,
-        telemetryChGrDb = telemetryChGrDb,
-        telemetryChannelCount = telemetryChannelCount,
-        masterGrDb = masterGrDb,
-        liveBpm = liveBpm,
-        engineUptimeSeconds = engineUptimeSeconds,
-        engineModeLabel = engineModeLabel,
-        testToneActive = testToneActive,
-        stableBufferMode = stableBufferMode,
-        lastRenderTimeUs = lastRenderTimeUs,
-        isBluetoothOutput = isBluetoothOutput
+        isPlaying = isPlaying, sampleRateHz = sampleRateHz, burstFrames = burstFrames,
+        currentBufferFrames = currentBufferFrames, cpuLoadPercent = cpuLoadPercent,
+        underrunCount = underrunCount, activeVoices = activeVoices, currentStep = currentStep,
+        currentTick = currentTick, peakLeft = peakLeft, peakRight = peakRight,
+        rmsLeft = rmsLeft, rmsRight = rmsRight, telemetryChPeaks = telemetryChPeaks,
+        telemetryChRms = telemetryChRms, telemetryChGrDb = telemetryChGrDb,
+        telemetryChannelCount = telemetryChannelCount, masterGrDb = masterGrDb, liveBpm = liveBpm,
+        engineUptimeSeconds = engineUptimeSeconds, engineModeLabel = engineModeLabel,
+        testToneActive = testToneActive, stableBufferMode = stableBufferMode,
+        lastRenderTimeUs = lastRenderTimeUs, isBluetoothOutput = isBluetoothOutput,
+        arrangerModeActive = arrangerBridge.modeActive, arrangerTick = arrangerBridge.currentTick,
+        arrangerBar = arrangerBridge.currentBar, arrangerTotalBars = arrangerBridge.totalBars,
+        arrangerPositionSeconds = arrangerBridge.positionSeconds,
+        arrangerDurationSeconds = arrangerBridge.durationSeconds
     )
 
     private fun detectBluetoothOutput(track: AudioTrack? = null): Boolean =
@@ -262,6 +262,7 @@ class PulseAudioEngine(
         val mixerRuntime = MixerRuntime(sampleRate = nativeSr.toFloat(), maxBlockFrames = maxBlockFrames)
         val liveFx = LiveFxProcessor(sampleRate = nativeSr.toFloat())
         val cmdSlot = AudioCommandQueue.CommandSlot()
+        arrangerBridge.initForAudioThread(nativeSr, pendingBpm)
 
         var playing = false
         var masterVol = pendingMasterVol
@@ -343,6 +344,7 @@ class PulseAudioEngine(
                             playing = false
                             isPlaying = false
                             clock.reset()
+                            arrangerBridge.reset(melodicRenderer)
                             voices.resetAll()
                             melodicRenderer.resetAll()
                             mixerRuntime.reset()
@@ -351,7 +353,10 @@ class PulseAudioEngine(
                             currentStep = 0
                             currentTick = 0.0
                         }
-                        AudioCommandQueue.CMD_SET_BPM -> clock.setBpm(cmdSlot.fArg0.toDouble())
+                        AudioCommandQueue.CMD_SET_BPM -> {
+                            clock.setBpm(cmdSlot.fArg0.toDouble())
+                            arrangerBridge.setBpm(cmdSlot.fArg0.toDouble())
+                        }
                         AudioCommandQueue.CMD_SET_SWING -> clock.setSwing(cmdSlot.fArg0)
                         AudioCommandQueue.CMD_SET_MASTER_VOL -> masterVol = cmdSlot.fArg0.coerceIn(0f, 1.25f)
                         AudioCommandQueue.CMD_SET_METRONOME -> metronome = cmdSlot.arg0 != 0
@@ -385,6 +390,12 @@ class PulseAudioEngine(
                             AudioTrackFactory.triggerDrumFromCommand(voices, patternRef.get(), cmdSlot, METRO_ORDINAL)
                         AudioCommandQueue.CMD_TRIGGER_NOTE ->
                             AudioTrackFactory.triggerNoteFromCommand(melodicRenderer, patternRef.get(), cmdSlot)
+                        AudioCommandQueue.CMD_SEEK_ARRANGER ->
+                            arrangerBridge.seekToTick(cmdSlot.fArg0.toDouble(), melodicRenderer)
+                        AudioCommandQueue.CMD_SET_ARRANGER_MODE -> {
+                            arrangerBridge.modeActive = cmdSlot.arg0 != 0
+                            melodicRenderer.releasePlayingNotes()
+                        }
                     }
                 }
 
@@ -408,22 +419,20 @@ class PulseAudioEngine(
                     activeVoices = 0
                 } else {
                     val snapshot = patternRef.get()
-                    probSeed = renderBlock(
-                        outStereo = renderBuffer,
-                        frameCount = blockFrames,
-                        snapshot = snapshot,
-                        clock = clock,
-                        voices = voices,
-                        limiter = limiter,
-                        playing = playing,
-                        metronomeEnabled = metronome,
-                        masterVolume = masterVol,
-                        probSeedIn = probSeed,
-                        mixerRuntime = mixerRuntime,
-                        liveFxProcessor = liveFx,
-                        liveFxState = liveFxState,
-                        melodicRenderer = melodicRenderer
-                    )
+                    probSeed = if (arrangerBridge.modeActive) {
+                        arrangerBridge.renderBlock(
+                            renderBuffer, blockFrames, voices, limiter, playing, metronome,
+                            masterVol, probSeed, mixerRuntime, liveFx, liveFxState, melodicRenderer
+                        )
+                    } else {
+                        renderBlock(
+                            outStereo = renderBuffer, frameCount = blockFrames, snapshot = snapshot,
+                            clock = clock, voices = voices, limiter = limiter, playing = playing,
+                            metronomeEnabled = metronome, masterVolume = masterVol, probSeedIn = probSeed,
+                            mixerRuntime = mixerRuntime, liveFxProcessor = liveFx,
+                            liveFxState = liveFxState, melodicRenderer = melodicRenderer
+                        )
+                    }
 
                     if (testTone || testToneGain > 0.0001f) {
                         AudioTrackFactory.applyTestTone(

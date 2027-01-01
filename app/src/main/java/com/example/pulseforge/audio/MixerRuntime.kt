@@ -113,7 +113,11 @@ class MixerRuntime(
     /**
      * Evaluates all compiled automation lanes once per block into primitive scratch arrays.
      */
-    fun evaluateAutomations(snapshot: PatternSnapshot, currentTick: Double) {
+    fun evaluateAutomations(
+        snapshot: PatternSnapshot,
+        currentTick: Double,
+        overrideLoopTicks: Double = 0.0
+    ) {
         val count = minOf(snapshot.channelCount, maxChannels)
         for (c in 0 until count) {
             autoChVolNorm[c] = Float.NaN
@@ -135,7 +139,7 @@ class MixerRuntime(
         val lanes = snapshot.compiledAutomations
         if (lanes.isEmpty()) return
 
-        val loopTicks = (snapshot.stepCount * 24).toDouble()
+        val loopTicks = if (overrideLoopTicks > 0.0) overrideLoopTicks else (snapshot.stepCount * 24).toDouble()
         for (k in lanes.indices) {
             val ca = lanes[k]
             val v = AutomationEvaluator.evaluateLane(ca.lane, currentTick, loopTicks)

@@ -80,6 +80,7 @@ fun PulseForgeScreen(
     val midiLearningTarget by viewModel.midiLearningTarget.collectAsStateWithLifecycle()
     val activeSongSectionIndex by viewModel.activeSongSectionIndex.collectAsStateWithLifecycle()
     val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
+    val recoveryNotice by viewModel.recoveryNotice.collectAsStateWithLifecycle()
     val samplesList by samplesViewModel.samples.collectAsStateWithLifecycle()
 
     val catalog by aiViewModel.catalog.collectAsStateWithLifecycle()
@@ -371,7 +372,9 @@ fun PulseForgeScreen(
                 selectedSynthChannelId = selectedSynthChannelId,
                 onSelectSynthChannel = { selectedSynthChannelId = it },
                 onEditChannel = { editingChannelId = it.id },
-                onAddChannel = { showAddChannelDialog = true }
+                onAddChannel = { showAddChannelDialog = true },
+                recoveryNotice = recoveryNotice,
+                onDismissRecoveryNotice = viewModel::dismissRecoveryNotice
             )
         }
 

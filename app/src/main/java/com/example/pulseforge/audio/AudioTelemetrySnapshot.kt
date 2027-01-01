@@ -34,7 +34,13 @@ data class AudioTelemetrySnapshot(
     val renderTimeUs: Float = 0f,
     val usedMemoryMb: Int = 0,
     val maxMemoryMb: Int = 0,
-    val isBluetoothOutput: Boolean = false
+    val isBluetoothOutput: Boolean = false,
+    val arrangerModeActive: Boolean = false,
+    val arrangerTick: Double = 0.0,
+    val arrangerBar: Int = 0,
+    val arrangerTotalBars: Int = 16,
+    val arrangerPositionSeconds: Double = 0.0,
+    val arrangerDurationSeconds: Double = 0.0
 )
 
 internal object AudioTrackFactory {
@@ -223,7 +229,13 @@ internal object AudioTrackFactory {
         testToneActive: Boolean,
         stableBufferMode: Boolean,
         lastRenderTimeUs: Float,
-        isBluetoothOutput: Boolean
+        isBluetoothOutput: Boolean,
+        arrangerModeActive: Boolean = false,
+        arrangerTick: Double = 0.0,
+        arrangerBar: Int = 0,
+        arrangerTotalBars: Int = 16,
+        arrangerPositionSeconds: Double = 0.0,
+        arrangerDurationSeconds: Double = 0.0
     ): AudioTelemetrySnapshot {
         val sr = sampleRateHz.coerceAtLeast(8000)
         val latencyMs = (currentBufferFrames.toFloat() / sr.toFloat()) * 1000f
@@ -258,7 +270,13 @@ internal object AudioTrackFactory {
             renderTimeUs = lastRenderTimeUs,
             usedMemoryMb = usedMb,
             maxMemoryMb = maxMb,
-            isBluetoothOutput = isBluetoothOutput
+            isBluetoothOutput = isBluetoothOutput,
+            arrangerModeActive = arrangerModeActive,
+            arrangerTick = arrangerTick,
+            arrangerBar = arrangerBar,
+            arrangerTotalBars = arrangerTotalBars,
+            arrangerPositionSeconds = arrangerPositionSeconds,
+            arrangerDurationSeconds = arrangerDurationSeconds
         )
     }
 

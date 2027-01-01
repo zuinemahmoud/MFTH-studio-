@@ -273,18 +273,29 @@ fun TransportBar(
                             .testTag("playback_scope_toggle"),
                         contentAlignment = Alignment.Center
                     ) {
+                        val isSongOrArr = playbackScope != PlaybackScope.PATTERN
+                        val scopeLabel = when (playbackScope) {
+                            PlaybackScope.PATTERN -> "PAT"
+                            PlaybackScope.SONG -> "SONG"
+                            PlaybackScope.ARRANGER -> "ARR"
+                        }
+                        val scopeSub = when (playbackScope) {
+                            PlaybackScope.PATTERN -> "1p"
+                            PlaybackScope.SONG -> "${songSectionCount}s"
+                            PlaybackScope.ARRANGER -> "morc."
+                        }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = if (playbackScope == PlaybackScope.SONG) "SONG" else "PAT",
+                                text = scopeLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = if (playbackScope == PlaybackScope.SONG) palette.secondary else palette.textPrimary,
+                                    color = if (isSongOrArr) palette.secondary else palette.textPrimary,
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp
                                 )
                             )
                             Text(
-                                text = if (playbackScope == PlaybackScope.SONG) "${songSectionCount}s" else "1p",
+                                text = scopeSub,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = palette.textMuted,
                                     fontSize = 8.sp

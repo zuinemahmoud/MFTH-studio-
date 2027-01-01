@@ -2,8 +2,11 @@ package com.example.pulseforge.mastering
 
 import android.app.Application
 import android.net.Uri
+import com.example.pulseforge.audio.ArrangerAudioRenderer
+import com.example.pulseforge.audio.ArrangerClock
 import com.example.pulseforge.audio.PulseAudioEngine
 import com.example.pulseforge.files.AudioFileDecoder
+import com.example.pulseforge.model.ArrangerState
 import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.model.SampleBuffer
@@ -58,6 +61,7 @@ internal object MasteringStreamRunner {
         project: PulseForgeProject,
         source: MasteringSource,
         target: MasteringTarget,
+        sampleCache: Map<String, SampleBuffer> = emptyMap(),
         isCancelled: () -> Boolean,
         onProgress: (Float, String) -> Unit
     ): AnalysisBundle {
@@ -71,18 +75,30 @@ internal object MasteringStreamRunner {
             is MasteringSource.ImportedFile -> error("Source invalide")
         }
         val sr = 48000
-        val isSongRender = effectiveProject.playbackScope == PlaybackScope.SONG && effectiveProject.songArrangement.isNotEmpty()
-        val totalFrames = if (isSongRender) {
-            SongRenderPlan.totalSongFrames(effectiveProject, sr)
-        } else {
-            MasteringSourceHelper.projectFrames(effectiveProject, bars, sr)
+        val isArrangerRender = effectiveProject.playbackScope == PlaybackScope.ARRANGER && source is MasteringSource.ProjectMaster
+        val isSongRender = !isArrangerRender && effectiveProject.playbackScope == PlaybackScope.SONG && effectiveProject.songArrangement.isNotEmpty()
+        val totalFrames = when {
+            isArrangerRender -> {
+                val arr = effectiveProject.resolvedArrangement()
+                val totalTicks = arr.effectiveTotalBars().toLong() * ArrangerState.ticksPerBar(effectiveProject.timeSignature)
+                ArrangerClock.totalSongFrames(totalTicks, effectiveProject.bpm.toDouble(), sr)
+                    .coerceAtMost(sr.toLong() * 600L)
+                    .toInt()
+            }
+            isSongRender -> SongRenderPlan.totalSongFrames(effectiveProject, sr)
+            else -> MasteringSourceHelper.projectFrames(effectiveProject, bars, sr)
         }
         val maxPreviewFrames = sr * 16
         val previewFramesCap = minOf(totalFrames, maxPreviewFrames)
         val previewArr = FloatArray(previewFramesCap * 2)
         var previewCursor = 0
 
-        val analyzer = MasteringAnalyzer(sr, if (isSongRender) "$label · Song" else label, target)
+        val analyzerLabel = when {
+            isArrangerRender -> "$label · Arrangeur"
+            isSongRender -> "$label · Song"
+            else -> label
+        }
+        val analyzer = MasteringAnalyzer(sr, analyzerLabel, target)
         val blockHandler: (FloatArray, Int, Int, Int) -> Unit = { buf, frameCount, done, total ->
             analyzer.processBlock(buf, frameCount)
             val copyFrames = minOf(frameCount, previewFramesCap - previewCursor)
@@ -93,16 +109,23 @@ internal object MasteringStreamRunner {
             val frac = 0.05f + 0.85f * (done.toFloat() / total.coerceAtLeast(1))
             onProgress(frac, "Analyse par blocs (${(frac * 100).toInt()} %)")
         }
-        if (isSongRender) {
-            PulseAudioEngine.renderOfflineSongStreaming(
+        when {
+            isArrangerRender -> ArrangerAudioRenderer.renderOfflineArrangerStreaming(
+                project = effectiveProject,
+                sampleRate = sr,
+                blockSize = 2048,
+                sampleCache = sampleCache,
+                isCancelled = isCancelled,
+                onBlock = blockHandler
+            )
+            isSongRender -> PulseAudioEngine.renderOfflineSongStreaming(
                 project = effectiveProject,
                 sampleRate = sr,
                 blockSize = 2048,
                 isCancelled = isCancelled,
                 onBlock = blockHandler
             )
-        } else {
-            PulseAudioEngine.renderOfflineStreaming(
+            else -> PulseAudioEngine.renderOfflineStreaming(
                 project = effectiveProject,
                 totalFrames = totalFrames,
                 sampleRate = sr,

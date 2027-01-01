@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewTimeline
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.pulseforge.audio.AiChainPreset
 import com.example.pulseforge.audio.AutoCurvePreset
@@ -21,6 +22,7 @@ import com.example.pulseforge.model.StepData
 
 internal enum class PulseTab(val label: String, val icon: ImageVector, val tag: String) {
     RACK("Rack", Icons.Filled.GridView, "tab_rack"),
+    ARRANGER("Arrangeur", Icons.Filled.ViewTimeline, "tab_arranger"),
     SYNTH("Synthé", Icons.Filled.Piano, "tab_synth"),
     MIXER("Mixeur", Icons.Filled.Tune, "tab_mixer"),
     SAMPLES("Samples", Icons.Filled.AudioFile, "tab_samples"),
@@ -34,6 +36,7 @@ internal enum class PulseTab(val label: String, val icon: ImageVector, val tag: 
     val id: String
         get() = when (this) {
             RACK -> "rack"
+            ARRANGER -> "arranger"
             SYNTH -> "synth"
             MIXER -> "mixer"
             SAMPLES -> "samples"
@@ -48,6 +51,7 @@ internal enum class PulseTab(val label: String, val icon: ImageVector, val tag: 
     companion object {
         fun fromId(tabId: String): PulseTab = when (tabId) {
             "rack" -> RACK
+            "arranger" -> ARRANGER
             "synth" -> SYNTH
             "mixer" -> MIXER
             "samples" -> SAMPLES
@@ -109,6 +113,24 @@ internal fun buildContextualActionsForTab(
         },
         ContextualActionItem("rack_to_score", "Ouvrir la Partition", "Éditer les notes et accords du pattern actif") {
             onNavigateTab(PulseTab.SCORE)
+        }
+    )
+
+    PulseTab.ARRANGER -> listOf(
+        ContextualActionItem("arr_to_rack", "Ouvrir le Rack", "Éditer les patterns de batterie liés") {
+            onNavigateTab(PulseTab.RACK)
+        },
+        ContextualActionItem("arr_to_synth", "Ouvrir le Synthé", "Façonner les sons de basse et synthé", accentSecondary = true) {
+            onNavigateTab(PulseTab.SYNTH)
+        },
+        ContextualActionItem("arr_to_score", "Ouvrir la Partition", "Éditer les clips MIDI et mélodies") {
+            onNavigateTab(PulseTab.SCORE)
+        },
+        ContextualActionItem("arr_to_samples", "Ouvrir Samples", "Gérer les prises audio et boucles importées") {
+            onNavigateTab(PulseTab.SAMPLES)
+        },
+        ContextualActionItem("arr_export", "Exporter le morceau", "Rendu audio ou MIDI depuis le moteur natif", accentSecondary = true) {
+            onOpenExport()
         }
     )
 

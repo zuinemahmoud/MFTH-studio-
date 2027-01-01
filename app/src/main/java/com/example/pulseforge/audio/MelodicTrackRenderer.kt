@@ -56,6 +56,25 @@ class MelodicTrackRenderer(
         return total
     }
 
+    fun triggerTrackNoteOn(
+        trackIdx: Int,
+        midiNote: Int,
+        velocity: Float,
+        channelVolume: Float,
+        pan: Float,
+        params: SynthParams
+    ) {
+        if (trackIdx in 0 until MAX_MELODIC_TRACKS) {
+            trackPools[trackIdx].noteOn(midiNote, velocity, channelVolume, pan, params)
+        }
+    }
+
+    fun triggerTrackNoteOff(trackIdx: Int, midiNote: Int) {
+        if (trackIdx in 0 until MAX_MELODIC_TRACKS) {
+            trackPools[trackIdx].noteOff(midiNote)
+        }
+    }
+
     fun triggerAuditionNote(
         midiNote: Int,
         velocity: Float,

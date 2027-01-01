@@ -77,17 +77,19 @@ import kotlinx.coroutines.launch
  */
 class SequencerViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ProjectRepository(application)
-    private val initialProject = repository.loadOrDefault()
-
+    private val loadResult = repository.loadWithRecovery()
+    private val initialProject = loadResult.project
     private val engine = PulseAudioEngine(application, initialProject)
-
-    private val commandManager = CommandManager(
+    private val commandManager: CommandManager = CommandManager(
         initialProject = initialProject,
         onProjectChanged = { updated ->
             syncEngineWithProject(updated)
             scheduleAutoSave(updated)
         }
     )
+    internal val arrangerCoordinator = ArrangerSessionCoordinator(loadResult, engine, commandManager)
+    val recoveryNotice: StateFlow<String?> = arrangerCoordinator.recoveryNotice
+    val bpmAudioWarning: StateFlow<String?> = arrangerCoordinator.bpmAudioWarning
 
     val project: StateFlow<PulseForgeProject> = commandManager.project
     val canUndo: StateFlow<Boolean> = commandManager.canUndo
@@ -148,6 +150,7 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     private val tapTempoTracker = TapTempoTracker()
 
     init {
+        repository.markSessionActive()
         val savedStable = audioPrefs.getBoolean("stable_buffer_mode", true)
         engine.setStableBufferMode(savedStable)
         engine.startEngine()
@@ -195,18 +198,27 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
         saveJob?.cancel()
         stressTestController.cancel()
         midiManager.disconnect()
-        val current = project.value
-        repository.save(current)
+        repository.save(project.value, cleanExit = true)
         engine.stopEngine()
     }
 
     private fun syncEngineWithProject(proj: PulseForgeProject) {
         engine.publishPattern(proj)
+        arrangerCoordinator.syncWithProject(proj)
         engine.setBpm(proj.bpm)
         engine.setSwing(proj.swing)
         engine.setMasterVolume(proj.masterVolume)
         engine.setMetronomeEnabled(proj.metronomeEnabled)
     }
+
+    fun dismissRecoveryNotice() = arrangerCoordinator.dismissRecoveryNotice()
+    fun dismissBpmAudioWarning() = arrangerCoordinator.dismissBpmAudioWarning()
+    fun setArrangerScope(enabled: Boolean) = arrangerCoordinator.setArrangerScope(enabled)
+    fun seekArrangerToBar(barIndex: Int) = arrangerCoordinator.seekToBar(barIndex)
+    fun setArrangerLoop(enabled: Boolean, startBar: Int? = null, endBar: Int? = null) =
+        arrangerCoordinator.setLoopRegion(enabled, startBar, endBar)
+    fun updateArrangerSampleCache(cache: Map<String, com.example.pulseforge.model.SampleBuffer>) =
+        arrangerCoordinator.updateSampleCache(cache)
 
     private fun scheduleAutoSave(proj: PulseForgeProject) {
         saveJob?.cancel()
@@ -313,7 +325,10 @@ class SequencerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun toggleMetronome() = execute(SetMetronomeCommand(!project.value.metronomeEnabled))
-    fun setBpm(bpm: Float, recordUndo: Boolean = true) = execute(SetTempoCommand(bpm), recordUndo)
+    fun setBpm(bpm: Float, recordUndo: Boolean = true) {
+        arrangerCoordinator.checkBpmAudioWarning(project.value.bpm, bpm)
+        execute(SetTempoCommand(bpm), recordUndo)
+    }
 
     fun adjustBpm(delta: Float) {
         setBpm(project.value.bpm + delta)

@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
  * Schema version for PulseForge project JSON persistence.
  * Bump when making breaking changes and add migration in ProjectRepository.
  */
-const val PROJECT_SCHEMA_VERSION = 1
+const val PROJECT_SCHEMA_VERSION = 2
 
 @Serializable
 enum class DrumType(val displayName: String, val shortLabel: String, val colorHex: Long) {
@@ -192,7 +192,8 @@ data class MasterFxData(
 @Serializable
 enum class PlaybackScope(val label: String) {
     PATTERN("Pattern"),
-    SONG("Song")
+    SONG("Song"),
+    ARRANGER("Arrangeur")
 }
 
 @Serializable
@@ -214,6 +215,7 @@ data class PulseForgeProject(
     val mixer: List<MixerChannelData> = emptyList(),
     val masterFx: MasterFxData = MasterFxData(),
     val songArrangement: List<String> = emptyList(),
+    val arrangement: ArrangerState = ArrangerState(),
     val playbackScope: PlaybackScope = PlaybackScope.PATTERN,
     val updatedAtEpochMs: Long = 0L
 ) {
@@ -227,6 +229,13 @@ data class PulseForgeProject(
         val arranged = songArrangement.mapNotNull { id -> patternById(id) }
         return if (arranged.isNotEmpty()) arranged else listOf(activePattern)
     }
+
+    fun resolvedArrangement(): ArrangerState =
+        if (arrangement.tracks.isNotEmpty() || arrangement.clips.isNotEmpty() || arrangement.sections.isNotEmpty()) {
+            arrangement
+        } else {
+            ArrangerState.fromProject(this)
+        }
 
     fun totalSongSteps(): Int =
         resolvedSongPatterns().sumOf { it.stepCount.coerceIn(1, MAX_STEPS) }

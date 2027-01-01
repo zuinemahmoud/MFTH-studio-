@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pulseforge.files.AudioFileDecoder
+import com.example.pulseforge.model.PlaybackScope
 import com.example.pulseforge.model.PulseForgeProject
 import com.example.pulseforge.model.SampleBuffer
 import kotlinx.coroutines.CancellationException
@@ -17,15 +18,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Coordinates non-destructive Mastering M1 + M2 + M3:
- * - Streaming source analysis (BS.1770-5, EBU Tech 3342, 4x True Peak)
- * - Cleanup (11 modules + per-module delta listen) & Enrichment (tape/tube, exciter, bass harmonics, air, warmth, light glue reverb)
- * - Processing chain (8-band EQ, Tilt/Match, LR4 Multiband, Bus Comp, Transients, Soft Clip, Lookahead Limiter)
- * - 13 styles + custom styles, Undo/Redo, Version Snapshots
- * - Editable platforms catalog + "Vérifier toutes les plateformes"
- * - Reference comparison (loudness-matched A/B, overlaid spectrum, ±6 dB Match EQ, B-A difference)
- * - Latency-compensated A/B player + playback-only Monitor Simulator (NEVER applied to exports)
- * - High-quality export (WAV 16 TPDF, WAV 24, FLAC, M4A AAC, 44.1/48 kHz) & AAC codec preview
+ * Coordinates non-destructive Mastering M1–M5: streaming analysis, cleanup/enrichment DSP,
+ * processing chain, A/B preview & reference comparison, AI assistant, tags/watermark, and exports.
  */
 class MasteringViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -336,15 +330,23 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
         runFileAnalysis(uri, name)
     }
 
-    fun analyzeCurrentSource(project: PulseForgeProject) {
+    fun analyzeCurrentSource(project: PulseForgeProject, sampleCache: Map<String, SampleBuffer> = emptyMap()) {
         when (val src = _selectedSource.value) {
             is MasteringSource.ImportedFile -> {
                 val uri = runCatching { Uri.parse(src.uriString) }.getOrNull()
                 if (uri != null) runFileAnalysis(uri, src.fileName)
             }
             is MasteringSource.ProjectMaster,
-            is MasteringSource.ProjectStem -> runProjectAnalysis(project, src)
+            is MasteringSource.ProjectStem -> runProjectAnalysis(project, src, sampleCache)
         }
+    }
+
+    fun analyzeArrangerSong(project: PulseForgeProject, sampleCache: Map<String, SampleBuffer> = emptyMap()) {
+        val bars = project.resolvedArrangement().effectiveTotalBars().coerceAtLeast(1)
+        val source = MasteringSource.ProjectMaster(bars = bars)
+        _projectBars.value = bars
+        _selectedSource.value = source
+        runProjectAnalysis(project.copy(playbackScope = PlaybackScope.ARRANGER), source, sampleCache)
     }
 
     fun cancelAnalysis() {
@@ -372,7 +374,11 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
     fun exportBatchToAppStorage(formats: Set<MasteringExportFormat>, sampleRate: Int) =
         reference.exportBatchToAppStorage(formats, sampleRate)
 
-    private fun runProjectAnalysis(project: PulseForgeProject, source: MasteringSource) {
+    private fun runProjectAnalysis(
+        project: PulseForgeProject,
+        source: MasteringSource,
+        sampleCache: Map<String, SampleBuffer> = emptyMap()
+    ) {
         activeJob?.cancel()
         stopAbPlayback()
         _progress.value = MasteringProgress(true, 0.02f, "Préparation du flux projet…")
@@ -383,6 +389,7 @@ class MasteringViewModel(application: Application) : AndroidViewModel(applicatio
                     project = project,
                     source = source,
                     target = targetNow,
+                    sampleCache = sampleCache,
                     isCancelled = { !isActive },
                     onProgress = { frac, msg -> _progress.value = MasteringProgress(true, frac, msg) }
                 )
